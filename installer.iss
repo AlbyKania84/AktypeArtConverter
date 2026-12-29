@@ -1,27 +1,37 @@
 ; Inno Setup script - jalankan setelah build_exe.bat selesai
 [Setup]
-AppName=SVG to EPS Converter By Doni
-AppVersion=1.9
-AppPublisher=DONIISKHA APPS
-DefaultDirName={autopf}\SVG2EPS Converter
-DefaultGroupName=SVG2EPS Converter
+; Jangan ubah AppId: ini nama lama aplikasi, supaya v2.0 memperbarui versi lama
+; dan tidak terpasang sebagai aplikasi kedua.
+AppId=SVG to EPS Converter By Doni
+AppName=Aktype ArtConverter
+AppVersion=2.0
+AppPublisher=AKTYPE studio Official
+DefaultDirName={autopf}\Aktype ArtConverter
+DefaultGroupName=Aktype ArtConverter
+UsePreviousGroup=no
 OutputDir=installer_output
-OutputBaseFilename=SVG2EPS-Converter-Setup
+OutputBaseFilename=Aktype-ArtConverter-Setup
 SetupIconFile=icon.ico
 Compression=lzma
 SolidCompression=yes
 PrivilegesRequired=lowest
-UninstallDisplayIcon={app}\SVG2EPS-Converter.exe
+UninstallDisplayIcon={app}\Aktype-ArtConverter.exe
+
+[InstallDelete]
+; Sisa versi lama (sebelum ganti nama)
+Type: files; Name: "{app}\SVG2EPS-Converter.exe"
+Type: files; Name: "{autodesktop}\SVG to EPS Converter.lnk"
+Type: filesandordirs; Name: "{autoprograms}\SVG2EPS Converter"
 
 [Files]
-Source: "dist\SVG2EPS-Converter.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\Aktype-ArtConverter.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\SVG to EPS Converter"; Filename: "{app}\SVG2EPS-Converter.exe"
-Name: "{autodesktop}\SVG to EPS Converter"; Filename: "{app}\SVG2EPS-Converter.exe"; Tasks: desktopicon
+Name: "{group}\Aktype ArtConverter"; Filename: "{app}\Aktype-ArtConverter.exe"
+Name: "{autodesktop}\Aktype ArtConverter"; Filename: "{app}\Aktype-ArtConverter.exe"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Buat shortcut di Desktop"; Flags: unchecked
 
 [Run]
-Filename: "{app}\SVG2EPS-Converter.exe"; Description: "Jalankan aplikasi"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Aktype-ArtConverter.exe"; Description: "Jalankan aplikasi"; Flags: nowait postinstall skipifsilent

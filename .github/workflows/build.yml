@@ -1,7 +1,7 @@
-# Membuat SVG2EPS-Converter.exe dan installer di Windows.
+# Membuat Aktype-ArtConverter.exe dan installer di Windows.
 # Berjalan otomatis saat kode di main berubah, atau manual lewat tab Actions.
 # Untuk merilis: naikkan APP_VERSION, lalu buat Release baru di GitHub dengan tag yang sama
-# (contoh: v1.9). Installer dibuat dan dilampirkan ke Release itu secara otomatis.
+# (contoh: v2.0). Installer dibuat dan dilampirkan ke Release itu secara otomatis.
 name: Build Windows
 
 on:
@@ -30,18 +30,23 @@ jobs:
       - name: Pastikan exe bisa dibuka
         shell: pwsh
         run: |
-          $p = Start-Process dist\SVG2EPS-Converter.exe -PassThru
+          $p = Start-Process dist\Aktype-ArtConverter.exe -PassThru
           Start-Sleep 20
           $p.Refresh()
           if ($p.HasExited) { throw "Aplikasi langsung tertutup (kode $($p.ExitCode))" }
-          "Judul jendela: " + (Get-Process SVG2EPS-Converter | ForEach-Object MainWindowTitle)
-          Get-Process SVG2EPS-Converter | Stop-Process -Force
+          "Judul jendela: " + (Get-Process Aktype-ArtConverter | ForEach-Object MainWindowTitle)
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $img.Size)
+          $img.Save("$PWD\tampilan.png")
+          Get-Process Aktype-ArtConverter | Stop-Process -Force
 
       - name: Uji konversi AI ke SVG dan mode MiriCanvas
         shell: pwsh
         run: |
           choco install inkscape -y --no-progress
-          $p = Start-Process dist\SVG2EPS-Converter.exe -ArgumentList '--self-test','tests\contoh.ai','uji' -PassThru -Wait
+          $p = Start-Process dist\Aktype-ArtConverter.exe -ArgumentList '--self-test','tests\contoh.ai','uji' -PassThru -Wait
           Get-Content uji\hasil.txt -Encoding utf8
           if ($p.ExitCode) { throw "Uji konversi gagal (kode $($p.ExitCode))" }
 
@@ -53,9 +58,39 @@ jobs:
           & $iscc installer.iss
           if ($LASTEXITCODE) { throw "Inno Setup gagal" }
 
+      - name: Uji pembaruan dari v1.8
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.8 --repo ${{ github.repository }} --pattern *.exe --dir lama
+          if ($LASTEXITCODE) { throw "Installer v1.8 tidak terunduh" }
+          $opsi = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          Start-Process lama\SVG2EPS-Converter-Setup.exe -ArgumentList ($opsi + '/TASKS=desktopicon') -Wait
+          Start-Process installer_output\Aktype-ArtConverter-Setup.exe -ArgumentList $opsi -Wait
+          $k = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          $app = @(Get-ItemProperty "HKCU:\$k", "HKLM:\$k", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -match 'SVG to EPS|Aktype' })
+          $app | Format-List DisplayName, DisplayVersion, Publisher, InstallLocation
+          if ($app.Count -ne 1) { throw "Terpasang $($app.Count) aplikasi, seharusnya 1" }
+          $isi = (Get-ChildItem $app[0].InstallLocation).Name
+          "Isi folder: $isi"
+          if ($isi -contains 'SVG2EPS-Converter.exe') { throw "Exe lama masih ada" }
+          if ($isi -notcontains 'Aktype-ArtConverter.exe') { throw "Exe baru tidak ada" }
+          $ikon = (Get-ChildItem ([Environment]::GetFolderPath('Desktop')), ([Environment]::GetFolderPath('Programs')) -Recurse -Filter *.lnk).Name
+          "Shortcut: $ikon"
+          if ($ikon -match 'SVG') { throw "Shortcut lama masih ada" }
+          if (@($ikon -match 'Aktype').Count -lt 2) { throw "Shortcut baru kurang" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tampilan
+          path: tampilan.png
+
       - uses: actions/upload-artifact@v4
         with:
-          name: SVG2EPS-Converter-Setup
+          name: Aktype-ArtConverter-Setup
           path: installer_output/*.exe
           if-no-files-found: error
 
@@ -66,15 +101,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $app = (Select-String svg2eps_converter.py -Pattern '^APP_VERSION = "(.+)"').Matches[0].Groups[1].Value
+          $app = (Select-String aktype_artconverter.py -Pattern '^APP_VERSION = "(.+)"').Matches[0].Groups[1].Value
           if ($tag -ne "v$app") { throw "Tag $tag tidak sama dengan APP_VERSION $app" }
-          $setup = "installer_output\SVG2EPS-Converter-Setup.exe"
+          $setup = "installer_output\Aktype-ArtConverter-Setup.exe"
           $ada = gh release list --limit 100 --json tagName --jq '.[].tagName'
           if ($LASTEXITCODE) { throw "Daftar Release tidak terbaca" }
           if ($ada -contains $tag) {
             gh release upload $tag $setup --clobber
           } else {
             git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
-            gh release create $tag $setup --verify-tag --latest --title "SVG to EPS Converter $tag" --notes-from-tag
+            gh release create $tag $setup --verify-tag --latest --title "Aktype ArtConverter $tag" --notes-from-tag
           }
           if ($LASTEXITCODE) { throw "Release gagal diterbitkan" }

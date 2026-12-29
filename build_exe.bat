@@ -1,6 +1,6 @@
 @echo off
 setlocal
-echo === Build SVG2EPS Converter (.exe) ===
+echo === Build Aktype ArtConverter (.exe) ===
 
 rem --- Cari Python resmi (hindari python bawaan Inkscape yang tidak punya pip) ---
 set PY=
@@ -23,25 +23,27 @@ if not defined PY (
 if not defined PY goto nopython
 echo Python yang dipakai: %PY%
 
-%PY% -m pip install --upgrade pip pyinstaller tkinterdnd2 pillow pypdf picosvg
+%PY% -m pip install --upgrade pip pyinstaller tkinterdnd2 customtkinter==6.0.0 pillow pypdf picosvg
 if errorlevel 1 goto err
 
-if not exist icon.png (
+if not exist icon.ico (
     echo Membuat icon.ico ...
     %PY% make_icon.py
 )
 
 %PY% -m PyInstaller --noconfirm --clean --onefile --windowed ^
-    --name "SVG2EPS-Converter" ^
+    --name "Aktype-ArtConverter" ^
     --icon "icon.ico" ^
     --add-data "icon.ico;." ^
-    --add-data "icon.png;." ^
+    --add-data "assets;assets" ^
     --collect-all tkinterdnd2 ^
-    svg2eps_converter.py
+    --collect-all customtkinter ^
+    --hidden-import PIL._tkinter_finder ^
+    aktype_artconverter.py
 if errorlevel 1 goto err
 
 echo.
-echo Selesai! File ada di: dist\SVG2EPS-Converter.exe
+echo Selesai! File ada di: dist\Aktype-ArtConverter.exe
 echo (Opsional) Buka installer.iss dengan Inno Setup lalu klik Compile untuk membuat Setup.exe
 pause
 exit /b 0

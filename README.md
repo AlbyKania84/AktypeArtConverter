@@ -1,8 +1,10 @@
 <div align="center">
 
-# 🎨 SVG2EPS Converter
+<img src="icon.png" width="112" alt="Logo Aktype">
 
-**Ubah satu folder penuh file SVG menjadi EPS hanya dengan satu klik.**
+# Aktype ArtConverter
+
+**Ubah satu folder SVG menjadi EPS, atau satu file AI menjadi banyak SVG, dengan satu klik.**
 Dibuat khusus untuk kontributor stok vektor (Shutterstock dan sejenisnya).
 
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
@@ -16,9 +18,9 @@ Dibuat khusus untuk kontributor stok vektor (Shutterstock dan sejenisnya).
 
 ## 📖 Tentang Aplikasi
 
-**SVG2EPS Converter** adalah aplikasi desktop Windows untuk mengonversi file **SVG** ke **EPS** secara massal (batch). Aplikasi ini memakai **Inkscape** sebagai mesin konversi, sehingga hasilnya konsisten dan siap diunggah ke situs microstock.
+**Aktype ArtConverter** (sebelumnya *SVG to EPS Converter By Doni*) adalah aplikasi desktop Windows untuk mengonversi file **SVG** ke **EPS** dan **AI** ke **SVG** secara massal (batch). Aplikasi ini memakai **Inkscape** sebagai mesin konversi, sehingga hasilnya konsisten dan siap diunggah ke situs microstock.
 
-Tidak perlu lagi membuka dan mengekspor file satu per satu. Pilih folder, klik **Convert**, selesai.
+Tidak perlu lagi membuka dan mengekspor file satu per satu. Pilih folder, klik **Konversi ke EPS**, selesai.
 
 ## ✨ Fitur Utama
 
@@ -27,7 +29,8 @@ Tidak perlu lagi membuka dan mengekspor file satu per satu. Pilih folder, klik *
 - 🧩 **Mode MiriCanvas**: SVG dibersihkan sesuai syarat MiriCanvas (tanpa stroke, clipping mask, dan gradasi); yang tidak cocok disimpan sebagai PNG.
 - 🖱️ **Satu klik**: antarmuka sederhana, tidak perlu pengaturan rumit.
 - 🧲 **Drag & drop**: seret folder atau file langsung ke jendela aplikasi.
-- 📊 **Progress bar real-time** dan **laporan hasil** (berhasil / gagal) setelah proses selesai.
+- 🌗 **Mode terang dan gelap**.
+- 📊 **Progress real-time** dan **laporan hasil** (berhasil / gagal) setelah proses selesai.
 - 📐 **Mode ukuran otomatis 4–25 MP**: memastikan dimensi EPS memenuhi syarat Shutterstock.
 - 🔍 **Deteksi Inkscape otomatis**: bila belum terpasang, aplikasi menampilkan tombol untuk mengunduhnya.
 - 💾 **Installer Windows**: instal seperti aplikasi biasa, lengkap dengan ikon dan shortcut.
@@ -39,9 +42,9 @@ Tidak perlu lagi membuka dan mengekspor file satu per satu. Pilih folder, klik *
 ### Untuk Pengguna
 
 1. Unduh installer terbaru dari halaman [**Releases**](../../releases/latest).
-2. Jalankan `SVG2EPS-Converter-Setup.exe` lalu ikuti petunjuk instalasi.
+2. Jalankan `Aktype-ArtConverter-Setup.exe` lalu ikuti petunjuk instalasi.
 3. Pasang **[Inkscape](https://inkscape.org/release/)** bila belum ada (aplikasi akan memberi tahu dan menyediakan tombol unduh).
-4. Buka **SVG2EPS Converter** dari Start Menu atau shortcut desktop.
+4. Buka **Aktype ArtConverter** dari Start Menu atau shortcut desktop.
 
 > 💡 Inkscape belum dibundel di dalam aplikasi, jadi pastikan sudah terpasang di PC Anda.
 
@@ -50,7 +53,7 @@ Tidak perlu lagi membuka dan mengekspor file satu per satu. Pilih folder, klik *
 1. Buka aplikasi.
 2. Pilih **folder berisi file SVG** (atau seret ke jendela aplikasi).
 3. Tentukan folder tujuan hasil EPS.
-4. Klik **Convert** dan tunggu progress selesai.
+4. Klik **Konversi ke EPS**. Logo Aktype terisi mengikuti progress.
 5. Periksa **laporan hasil**, lalu unggah file EPS Anda.
 
 ## 🛠️ Persyaratan Sistem
@@ -66,25 +69,25 @@ Tidak perlu lagi membuka dan mengekspor file satu per satu. Pilih folder, klik *
 ### Menjalankan dari source
 
 ```bash
-git clone https://github.com/USERNAME/svg2eps-converter.git
-cd svg2eps-converter
+git clone https://github.com/AlbyKania84/AktypeArtConverter.git
+cd AktypeArtConverter
 pip install -r requirements.txt
-python main.py
+python aktype_artconverter.py
 ```
 
 ### Build menjadi .exe
 
 ```bash
-pyinstaller --noconsole --onefile --icon=icon.ico --name "SVG2EPS-Converter" main.py
+build_exe.bat
 ```
 
 ### Membuat installer
 
-Buka file `installer.iss` dengan **Inno Setup**, lalu klik **Compile**. Installer akan muncul di folder `Output/`.
+Buka file `installer.iss` dengan **Inno Setup**, lalu klik **Compile**. Installer akan muncul di folder `installer_output/`.
 
 ### Teknologi
 
-- **Python** + **Tkinter** untuk antarmuka
+- **Python** + **CustomTkinter** untuk antarmuka
 - **Inkscape CLI** untuk proses konversi
 - **PyInstaller** untuk membuat `.exe`
 - **Inno Setup** untuk installer Windows
@@ -98,9 +101,8 @@ Buka file `installer.iss` dengan **Inno Setup**, lalu klik **Compile**. Installe
 - [x] Halaman Tentang, donasi, dan media sosial
 - [x] Pemberitahuan update via GitHub
 - [x] AI ke SVG untuk banyak artboard, dengan Fit to art
-- [ ] Tampilan modern dan **mode gelap**
-- [ ] Opsi "abaikan filter" agar hasil mirip Illustrator EPS 10
-- [ ] Opsi khusus **Vecteezy** (tanpa objek raster tertanam)
+- [x] Tampilan modern dan mode gelap
+- [x] Mode Vecteezy: abaikan filter dan periksa objek raster
 
 ## ❓ Pertanyaan Umum
 
@@ -108,7 +110,7 @@ Buka file `installer.iss` dengan **Inno Setup**, lalu klik **Compile**. Installe
 Ya. Gunakan mode ukuran otomatis 4–25 MP agar dimensi memenuhi syarat.
 
 **Kenapa EPS saya ditolak Vecteezy dengan pesan "embedded raster objects"?**
-Itu terjadi ketika ada elemen yang dirasterisasi (misalnya filter atau efek). Opsi khusus Vecteezy sedang disiapkan. Sementara itu, hindari filter, blur, dan efek bayangan di file SVG.
+Itu terjadi ketika ada elemen yang dirasterisasi (misalnya filter atau efek). Nyalakan **Mode Vecteezy** agar filter diabaikan dan tiap EPS diperiksa. Sebaiknya hindari juga filter, blur, dan efek bayangan di file SVG.
 
 **Aplikasi tidak menemukan Inkscape.**
 Pastikan Inkscape sudah terpasang, lalu buka ulang aplikasi.
@@ -141,6 +143,6 @@ Dirilis di bawah lisensi [MIT](LICENSE).
 
 <div align="center">
 
-Dibuat dengan ❤️ oleh **Abukania**
+Dibuat dengan ❤️ oleh **AKTYPE studio Official**
 
 </div>

@@ -1,15 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('icon.ico', '.'), ('icon.png', '.')]
+datas = [('icon.ico', '.'), ('assets', 'assets')]
 binaries = []
-hiddenimports = []
-tmp_ret = collect_all('tkinterdnd2')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+hiddenimports = ['PIL._tkinter_finder']
+for paket in ('tkinterdnd2', 'customtkinter'):
+    tmp_ret = collect_all(paket)
+    datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
-    ['svg2eps_converter.py'],
+    ['aktype_artconverter.py'],
     pathex=[],
     binaries=binaries,
     datas=datas,
@@ -29,7 +30,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='SVG2EPS-Converter',
+    name='Aktype-ArtConverter',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

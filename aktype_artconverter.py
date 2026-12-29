@@ -1,6 +1,6 @@
 """
-SVG to EPS Batch Converter
-Konversi satu folder SVG menjadi EPS dengan mesin Inkscape (versi 1.0 ke atas).
+Aktype ArtConverter
+Konversi massal SVG ke EPS dan AI ke SVG dengan mesin Inkscape (versi 1.0 ke atas).
 """
 import csv
 import json
@@ -21,16 +21,18 @@ import tkinter as tk
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from tkinter import filedialog, messagebox, ttk
-from tkinter import font as tkfont
+from tkinter import filedialog, messagebox
+
+import customtkinter as ctk
+from PIL import Image, ImageDraw
+
+import aktype_logo
 
 try:  # drag & drop (pip install tkinterdnd2)
     from tkinterdnd2 import DND_FILES, TkinterDnD
-    BaseTk = TkinterDnD.Tk
-    HAS_DND = True
+    DND_BASE = (TkinterDnD.DnDWrapper,)
 except Exception:  # noqa: BLE001
-    BaseTk = tk.Tk
-    HAS_DND = False
+    DND_BASE = ()
 
 try:  # pembaca file .ai (pip install pypdf)
     from pypdf import PdfReader, PdfWriter
@@ -51,16 +53,16 @@ def resource_path(name):
     return os.path.join(base, name)
 
 
-APP_NAME = "SVG to EPS Converter By Doni"
-APP_VERSION = "1.9"
+APP_NAME = "Aktype ArtConverter"
+APP_VERSION = "2.0"
 INKSCAPE_URL = "https://inkscape.org/release/"
 # Pembaruan otomatis lewat GitHub Releases. Ganti USERNAME/NAMA-REPO dengan milik Anda,
-# contoh: "doniiskha/svg2eps-converter". Repositori harus PUBLIK.
+# contoh: "namaanda/nama-repo". Repositori harus PUBLIK.
 # Selama masih berawalan USERNAME, pengecekan pembaruan dimatikan.
-GITHUB_REPO = "AlbyKania84/SVG2EPSByDoni"
+GITHUB_REPO = "AlbyKania84/AktypeArtConverter"
 
 # ======== UBAH BAGIAN INI SESUAI IDENTITAS ANDA ========
-AUTHOR = "DONI ISKHA APPS"
+AUTHOR = "AKTYPE studio Official"
 CONTACT = "doniiskha84@gmail.com"
 WEBSITE = ""            # opsional, contoh: "https://situsanda.com" (kosongkan jika tidak ada)
 COPYRIGHT_YEAR = 2026
@@ -99,74 +101,54 @@ def open_link(url):
         webbrowser.open(url)
 
 
-ABOUT_TEXT = f"""{APP_NAME} v{APP_VERSION}
+ABOUT_TEXT = f"""{APP_NAME} mengubah file vektor untuk situs stok: satu folder SVG menjadi EPS, \
+atau satu file Adobe Illustrator menjadi SVG per artboard. Mesin konversinya Inkscape.
 
-Aplikasi untuk mengonversi satu folder file SVG menjadi EPS sekaligus hanya dengan satu klik, \
-memakai mesin Inkscape. Cocok untuk menyiapkan file vektor untuk stok (Shutterstock dan sejenisnya).
-
-Fitur utama
-• Konversi massal satu folder (opsional beserta subfolder)
-• Progress bar, log berwarna, dan laporan hasil (CSV)
-• Drag & drop folder
-• Mode Syarat Stock: ukuran EPS otomatis 4–25 MP
-• Proses paralel agar lebih cepat
-• Tampilan modern dengan mode terang dan mode gelap
-• Pemberitahuan pembaruan otomatis (lewat GitHub)
-• Mode Vecteezy: abaikan filter dan periksa objek raster pada EPS
-• AI ke SVG: satu file Illustrator berisi banyak artboard dipecah menjadi satu SVG per
-  artboard, dengan opsi Fit to art
-• Mode MiriCanvas: SVG dibersihkan sesuai syarat MiriCanvas, dan yang tidak cocok
-  disimpan sebagai PNG
+Sebelumnya bernama SVG to EPS Converter By Doni.
 
 Dibuat oleh : {AUTHOR}
-Kontak      : {CONTACT}""" + (f"\nSitus       : {WEBSITE}" if WEBSITE else "") + f"""
+Kontak : {CONTACT}""" + (f"\nSitus : {WEBSITE}" if WEBSITE else "") + f"""
 
 © {COPYRIGHT_YEAR} {AUTHOR}. Semua hak dilindungi."""
 
-HELP_TEXT = """Cara memakai
+HELP_TEXT = """SVG ke EPS
 
-1. Tarik folder berisi SVG ke kotak di bagian atas (atau klik kotak itu / tombol "Pilih...").
-2. (Opsional) Pilih folder tujuan EPS. Jika kosong, hasil disimpan di subfolder "EPS".
-3. Atur opsi bila perlu. Untuk Shutterstock biarkan "Syarat Stock" dan
-   "Pangkas kanvas" tetap aktif.
-4. Klik KONVERSI SEKARANG dan pantau progress-nya.
-5. Setelah selesai, klik "Buka folder hasil". Laporan CSV tersimpan otomatis
-   di folder hasil.
+1. Tarik folder berisi SVG ke jendela aplikasi, atau klik kotak besar untuk memilihnya.
+2. Atur opsi di sebelah kanan bila perlu. Untuk Shutterstock, biarkan "Ukuran Shutterstock" dan "Pangkas kanvas" menyala.
+3. Klik "Konversi ke EPS". Hasil dan laporan CSV tersimpan di subfolder EPS, kecuali Anda mengubah "Simpan ke".
 
-AI ke SVG (banyak artboard)
+AI ke SVG
 
-1. Klik tab "AI → SVG" di bagian atas, atau langsung tarik file .ai ke jendela aplikasi.
-2. Biarkan "Fit to art" aktif agar ukuran tiap SVG mengikuti gambarnya. Matikan jika
-   ukuran SVG harus sama dengan artboard.
-3. Klik UBAH KE SVG. Hasilnya nama-file-01.svg, nama-file-02.svg, dan seterusnya, sesuai
-   urutan artboard. Artboard kosong dilewati.
-• File .ai harus disimpan dengan opsi "Create PDF Compatible File" (bawaan Illustrator).
-• Disarankan Inkscape 1.3 ke atas: bentuk huruf diambil dari file .ai dan layer yang
-  disembunyikan tidak ikut diekspor.
-• Adobe Illustrator tidak perlu dibuka atau terpasang.
+1. Tarik file .ai ke jendela aplikasi. Mode berpindah sendiri.
+2. Biarkan "Fit to art" menyala agar ukuran SVG mengikuti gambarnya. Matikan jika ukurannya harus sama dengan artboard.
+3. Klik "Pecah jadi SVG". Hasilnya nama-file-01.svg, nama-file-02.svg, sesuai urutan artboard. Artboard kosong dilewati.
 
-Mode MiriCanvas (di tab AI → SVG)
+File .ai harus disimpan dengan opsi "Create PDF Compatible File" (bawaan Illustrator). Pakai Inkscape 1.3 ke atas agar bentuk huruf persis dan layer tersembunyi tidak ikut. Illustrator tidak perlu terpasang.
 
-• Garis dan teks menjadi bidang, clipping mask dipotong, warna mirip disatukan, warna putih
-  murni dan #353840 diganti yang hampir sama, dan ukuran file dijaga di bawah 150 KB.
-• [CEK] di log: tampilan SVG berubah (gradasi menjadi warna polos atau warna dikurangi).
-  Versi PNG yang sama dengan desain asli ada di subfolder PNG; pilih salah satu.
-• [PNG] di log: berisi bitmap, efek, atau terlalu rumit, jadi hanya disimpan sebagai PNG.
-• Keputusan akhir tetap pada peninjau MiriCanvas.
+Mode Vecteezy
 
-Catatan
-• Tombol "Mode gelap / Mode terang" di pojok kanan atas mengganti tema; pilihan tersimpan.
-• Mode Vecteezy: filter (blur/bayangan) tidak dirasterisasi dan setiap EPS diperiksa. File bertanda RASTER akan ditolak Vecteezy (penyebab lain: gambar bitmap, transparansi, mask); ubah di editor lalu ekspor ulang SVG.
-• Inkscape 1.x harus terpasang. Jika belum, klik tombol "Unduh Inkscape".
-• Jika terjadi error saat proses paralel, turunkan "Proses paralel" ke 1.
-• Persyaratan stok bisa berubah, selalu cek halaman contributor situs tujuan."""
+Filter (blur dan bayangan) diabaikan dan setiap EPS diperiksa. File bertanda RASTER akan ditolak Vecteezy. Penyebab lain: gambar bitmap, transparansi, atau mask. Ubah di editor, lalu ekspor ulang SVG-nya.
+
+Mode MiriCanvas
+
+Garis dan teks menjadi bidang, clipping mask dipotong, warna mirip disatukan, warna putih murni dan #353840 diganti yang hampir sama, dan ukuran file dijaga di bawah 150 KB.
+[CEK] Tampilan SVG berubah. Versi PNG yang sama dengan desain asli ada di subfolder PNG; pilih salah satu.
+[PNG] Berisi bitmap, efek, atau terlalu rumit, jadi hanya disimpan sebagai PNG.
+Keputusan akhir tetap pada peninjau MiriCanvas.
+
+Pintasan
+
+Ctrl+O memilih file atau folder. Ctrl+Enter memulai. Esc membatalkan.
+
+Bila ada error saat konversi, turunkan "Proses paralel" ke 1. Syarat situs stok bisa berubah, jadi selalu cek halaman kontributornya."""
 
 LICENSE_TEXT = f"""Pemberitahuan pihak ketiga
 
 Konversi dilakukan oleh Inkscape (https://inkscape.org), perangkat lunak bebas \
 berlisensi GNU GPL. Inkscape tidak dibundel dalam aplikasi ini; pengguna memasangnya sendiri.
 
-Aplikasi ini dibangun dengan Python, Tkinter, tkinterdnd2, pypdf, lxml, dan picosvg.
+Aplikasi ini dibangun dengan Python, Tkinter, CustomTkinter, tkinterdnd2, Pillow, pypdf, lxml, dan \
+picosvg. Huruf Chakra Petch dan IBM Plex Sans berlisensi SIL Open Font License 1.1.
 
 {APP_NAME} adalah karya independen dan tidak berafiliasi dengan, \
 disponsori, atau didukung oleh Inkscape, Adobe, Shutterstock, MiriCanvas, maupun pihak lain mana pun.
@@ -174,7 +156,8 @@ Nama dan merek dagang milik pemiliknya masing-masing.
 
 Aplikasi ini disediakan "apa adanya" tanpa jaminan apa pun. Pengguna bertanggung jawab \
 memeriksa hasil konversi dan memastikan file memenuhi persyaratan platform tujuan."""
-SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".svg2eps_settings.json")
+SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".aktype_artconverter.json")
+OLD_SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".svg2eps_settings.json")  # sebelum v2.0
 TIMEOUT_PER_FILE = 180  # detik
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -701,7 +684,7 @@ def fetch_latest_release(repo, timeout=8):
     """Ambil rilis terbaru dari GitHub. Return dict, atau lempar exception bila gagal."""
     req = urllib.request.Request(
         f"https://api.github.com/repos/{repo}/releases/latest",
-        headers={"User-Agent": "SVG2EPS-Converter", "Accept": "application/vnd.github+json"})
+        headers={"User-Agent": "Aktype-ArtConverter", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.loads(r.read().decode("utf-8"))
     tag = str(data.get("tag_name", ""))
@@ -720,32 +703,43 @@ def fetch_latest_release(repo, timeout=8):
 
 
 # --------------------------------------------------------------------- GUI
-PALETTES = {
-    "light": {
-        "bg": "#f4f6fa", "card": "#ffffff", "card2": "#eaeef5",
-        "border": "#dfe4ec", "border_strong": "#c5ccd8",
-        "text": "#1b2330", "muted": "#6b7686",
-        "accent": "#2563eb", "accent_fg": "#ffffff", "accent_hover": "#1d4ed8",
-        "accent_press": "#1e40af", "accent_dis": "#a9bff5", "accent_dis_fg": "#f1f5ff",
-        "btn_hover": "#dde3ee", "btn_press": "#cfd7e6",
-        "field": "#ffffff", "trough": "#e1e6ef", "log_bg": "#fafbfd",
-        "drop_bg": "#eef3ff", "drop_hover": "#dce8ff", "drop_border": "#9db8f2",
-        "drop_fg": "#1f56d8",
-        "ok": "#1a7f37", "err": "#c62828", "warn": "#a15c00",
-    },
-    "dark": {
-        "bg": "#14171c", "card": "#1c2027", "card2": "#272d36",
-        "border": "#2b313b", "border_strong": "#3a424f",
-        "text": "#e7eaf0", "muted": "#8d97a7",
-        "accent": "#4f8cff", "accent_fg": "#0a1220", "accent_hover": "#6a9dff",
-        "accent_press": "#3f78e6", "accent_dis": "#2c3d5e", "accent_dis_fg": "#7f8da8",
-        "btn_hover": "#313845", "btn_press": "#3a4352",
-        "field": "#12151a", "trough": "#2a303a", "log_bg": "#101318",
-        "drop_bg": "#18233a", "drop_hover": "#22335a", "drop_border": "#35508a",
-        "drop_fg": "#8bb7ff",
-        "ok": "#4cc38a", "err": "#ff7a7a", "warn": "#e5a54b",
-    },
-}
+# Setiap warna berupa pasangan (mode terang, mode gelap).
+BG = ("#F1F0F7", "#07060E")
+PANEL = ("#FFFFFF", "#100E20")
+RAISED = ("#E4E2F0", "#221F40")
+RAISED_HOVER = ("#D6D3E8", "#322E5C")
+LINE = ("#D3D0E4", "#2A2650")
+INK = ("#15122B", "#F3F1FF")
+MUTED = ("#5F5A7D", "#B4B0D0")
+ACCENT = ("#00798A", "#2EF2FF")
+ACCENT_HOVER = ("#00626F", "#9AF9FF")
+ON_ACCENT = ("#FFFFFF", "#07060E")
+MARK_RED = ("#D3142A", "#FF2338")   # hanya untuk segitiga logo
+MARK_IDLE = ("#C9C5DE", "#3A3568")  # badan logo sebelum terisi
+OK = ("#1B7A3D", "#6BE39A")
+ERR = ("#BE1226", "#FF7A88")
+WARN = ("#8F5600", "#FFB52E")
+
+FONT_HEAD = "Chakra Petch"
+FONT_BODY = "IBM Plex Sans"
+FONT_FILES = ("ChakraPetch-Bold.ttf", "IBMPlexSans-Regular.ttf", "IBMPlexSans-Bold.ttf")
+
+MODES = {"svg": "SVG ke EPS", "ai": "AI ke SVG"}
+START_LABEL = {"svg": "Konversi ke EPS", "ai": "Pecah jadi SVG"}
+
+
+def load_fonts():
+    """Pakai huruf bawaan aplikasi tanpa memasangnya ke Windows."""
+    for name in FONT_FILES:
+        path = resource_path(os.path.join("assets", name))
+        if os.name == "nt":
+            try:
+                import ctypes
+                ctypes.windll.gdi32.AddFontResourceExW(path, 0x10, 0)  # FR_PRIVATE
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            ctk.FontManager.load_font(path)
 
 
 def windows_prefers_dark():
@@ -761,16 +755,88 @@ def windows_prefers_dark():
         return False
 
 
-class App(BaseTk):
-    def __init__(self):
-        super().__init__()
-        self.title(f"{APP_NAME} v{APP_VERSION}")
+def mark_image(height, level=0.0, hot=False, solid=False):
+    """Logo Aktype untuk antarmuka, tajam sampai skala layar 300%."""
+    def one(i):
+        body = INK[i] if solid else MARK_IDLE[i]
+        return aktype_logo.mark(height * 3, body, ACCENT[i] if hot else MARK_RED[i],
+                                fill=ACCENT[i], level=level)
+    return ctk.CTkImage(one(0), one(1), size=(round(height * aktype_logo.ASPECT), height))
+
+
+def theme_image():
+    """Lingkaran setengah terisi: tombol ganti mode terang/gelap."""
+    def one(color):
+        img = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.ellipse((14, 14, 114, 114), outline=color, width=11)
+        d.pieslice((14, 14, 114, 114), -90, 90, fill=color)
+        return img.resize((64, 64), Image.LANCZOS)
+    return ctk.CTkImage(one(INK[0]), one(INK[1]), size=(18, 18))
+
+
+def shorten(text, limit):
+    """Potong bagian tengah teks panjang supaya awal dan akhirnya tetap terbaca."""
+    if len(text) <= limit:
+        return text
+    head = (limit - 1) // 2
+    return text[:head] + "…" + text[-(limit - 1 - head):]
+
+
+class Stepper(ctk.CTkFrame):
+    """Angka dengan tombol kurang dan tambah; nilainya selalu di dalam batas."""
+
+    def __init__(self, parent, app, var, low, high, step=1, suffix=""):
+        super().__init__(parent, fg_color=RAISED, corner_radius=8)
+        self.var, self.low, self.high, self.step, self.suffix = var, low, high, step, suffix
+        opts = dict(width=24, height=22, corner_radius=6, fg_color="transparent",
+                    hover_color=RAISED_HOVER, text_color=INK,
+                    text_color_disabled=MUTED, font=app.font_bold)
+        self.minus = ctk.CTkButton(self, text="−", command=lambda: self.move(-1), **opts)
+        self.minus.pack(side="left", padx=(3, 0), pady=3)
+        self.label = ctk.CTkLabel(self, width=50, height=22, text="", font=app.font_body,
+                                  text_color=INK)
+        self.label.pack(side="left")
+        self.plus = ctk.CTkButton(self, text="+", command=lambda: self.move(1), **opts)
+        self.plus.pack(side="left", padx=(0, 3), pady=3)
+        self.move(0)
+
+    def move(self, direction):
         try:
-            self.iconbitmap(resource_path("icon.ico"))
-        except Exception:  # noqa: BLE001
-            pass
-        self.geometry(f"880x{max(660, min(920, self.winfo_screenheight() - 90))}")
-        self.minsize(780, 660)
+            value = float(self.var.get())
+        except (ValueError, tk.TclError):
+            value = self.low
+        value = max(self.low, min(self.high, value + direction * self.step))
+        self.var.set(int(value) if self.step == 1 else value)
+        self.label.configure(text=f"{value:g}".replace(".", ",") + self.suffix)
+
+    def enable(self, on):
+        for b in (self.minus, self.plus):
+            b.configure(state="normal" if on else "disabled")
+        self.label.configure(text_color=INK if on else MUTED)
+
+
+class App(ctk.CTk, *DND_BASE):
+    def __init__(self):
+        load_fonts()
+        s = self.load_settings()
+        theme = s.get("theme")
+        if theme not in ("light", "dark"):  # belum pernah dipilih: ikuti tema Windows
+            theme = "dark" if windows_prefers_dark() else "light"
+        self.theme_name = theme
+        ctk.set_appearance_mode(theme)
+        super().__init__(fg_color=BG)
+        self.has_dnd = False
+        if DND_BASE:
+            try:
+                self.TkdndVersion = TkinterDnD._require(self)
+                self.has_dnd = True
+            except Exception:  # noqa: BLE001
+                pass
+        self.title(APP_NAME)
+        self.set_icon(self)
+        self.geometry("920x590")
+        self.minsize(840, 560)
 
         self.q = queue.Queue()
         self.stop_event = threading.Event()
@@ -778,17 +844,11 @@ class App(BaseTk):
         self.results = []
         self.total = 0
         self.done = 0
+        self.out_root = ""
+        self.running = False
+        self.stage_hover = False
+        self.level = self.level_target = 0.0
 
-        s = self.load_settings()
-        saved_theme = s.get("theme", "")
-        if saved_theme in PALETTES:
-            self.theme_name = saved_theme
-        else:  # belum pernah dipilih: ikuti tema Windows
-            self.theme_name = "dark" if windows_prefers_dark() else "light"
-        self.pal = PALETTES[self.theme_name]
-        self._themed = []       # (widget, {opsi: kunci palet}) untuk diwarnai ulang
-        self._ink_good = None
-        self._ink_text = ""
         self.skip_version = s.get("skip_version", "")
         self._update_info = None
 
@@ -805,7 +865,7 @@ class App(BaseTk):
         self.var_crop = tk.BooleanVar(value=s.get("area_drawing", True))
         self.var_vecteezy = tk.BooleanVar(value=s.get("vecteezy", True))
 
-        # mode AI -> SVG
+        # mode AI ke SVG
         self.mode = "ai" if s.get("mode") == "ai" else "svg"
         self.run_mode = self.mode
         self.var_ai_in = tk.StringVar(value=s.get("ai_input", ""))
@@ -816,22 +876,34 @@ class App(BaseTk):
         self.var_miri = tk.BooleanVar(value=s.get("miri", False))
         self.var_miri_colors = tk.StringVar(value=str(s.get("miri_colors", 5)))
 
-        self.setup_fonts()
+        self.font_brand = ctk.CTkFont(FONT_HEAD, 19, "bold")
+        self.font_stage = ctk.CTkFont(FONT_HEAD, 21, "bold")
+        self.font_action = ctk.CTkFont(FONT_HEAD, 16, "bold")
+        self.font_body = ctk.CTkFont(FONT_BODY, 13)
+        self.font_bold = ctk.CTkFont(FONT_BODY, 13, "bold")
+        self.font_small = ctk.CTkFont(FONT_BODY, 12)
+
         self.build_ui()
         self.setup_dnd()
+        self.set_mode(self.mode)
         self.check_inkscape()
         self.bind("<FocusIn>", lambda e: (not self.inkscape_ok()) and self.check_inkscape())
+        self.bind("<Control-o>", lambda e: self.pick_in())
+        self.bind("<Control-Return>", lambda e: self.running or self.start())
+        self.bind("<Escape>", lambda e: self.running and self.stop())
         self.after(100, self.poll_queue)
         self.after(1500, self.check_update)  # cek pembaruan di latar belakang
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     # ---------- settings
     def load_settings(self):
-        try:
-            with open(SETTINGS_FILE, encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
+        for path in (SETTINGS_FILE, OLD_SETTINGS_FILE):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:  # noqa: BLE001
+                continue
+        return {}
 
     def save_settings(self):
         data = {
@@ -850,465 +922,361 @@ class App(BaseTk):
         try:
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     # ---------- tema
-    def setup_fonts(self):
-        if os.name != "nt":
-            return
-        for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
-            try:
-                tkfont.nametofont(name).configure(family="Segoe UI", size=10)
-            except tk.TclError:
-                pass
-
-    def reg(self, widget, **opts):
-        """Daftarkan widget tk biasa agar warnanya ikut berganti saat tema diubah."""
-        self._themed.append((widget, opts))
-        return widget
-
-    def set_titlebar(self, win):
-        """Bilah judul Windows ikut gelap/terang (Windows 10 build 18985+ / 11)."""
-        if os.name != "nt":
-            return
+    def set_icon(self, win):
         try:
-            import ctypes
-            win.update_idletasks()
-            hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
-            val = ctypes.c_int(1 if self.theme_name == "dark" else 0)
-            for attr in (20, 19):
-                if ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                        hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0:
-                    break
+            win.iconbitmap(resource_path("icon.ico"))
         except Exception:  # noqa: BLE001
             pass
 
-    def apply_theme(self):
-        p = self.pal
-        st = ttk.Style(self)
-        bg, card, card2 = p["bg"], p["card"], p["card2"]
-
-        st.configure(".", background=bg, foreground=p["text"], fieldbackground=p["field"],
-                     bordercolor=p["border"], troughcolor=p["trough"], focuscolor=bg,
-                     insertcolor=p["text"], selectbackground=p["accent"],
-                     selectforeground=p["accent_fg"])
-
-        # --- bingkai & label
-        st.configure("TFrame", background=bg)
-        st.configure("Card.TFrame", background=card)
-        st.configure("TLabel", background=bg, foreground=p["text"])
-        st.configure("Title.TLabel", font=("Segoe UI", 15, "bold"))
-        st.configure("Muted.TLabel", foreground=p["muted"])
-        st.configure("Card.TLabel", background=card)
-        st.configure("CardTitle.TLabel", background=card, font=("Segoe UI", 10, "bold"))
-        st.configure("CardMuted.TLabel", background=card, foreground=p["muted"])
-        st.configure("TSeparator", background=p["border"])
-        st.configure("Banner.TFrame", background=p["drop_bg"])
-        st.configure("Banner.TLabel", background=p["drop_bg"], foreground=p["text"])
-
-        # --- tombol
-        flat = dict(relief="flat", borderwidth=1)
-        st.configure("TButton", background=card2, foreground=p["text"],
-                     bordercolor=p["border_strong"], lightcolor=card2, darkcolor=card2,
-                     focuscolor=card2, padding=(12, 6), **flat)
-        st.map("TButton",
-               background=[("disabled", bg), ("pressed", p["btn_press"]), ("active", p["btn_hover"])],
-               lightcolor=[("disabled", bg), ("pressed", p["btn_press"]), ("active", p["btn_hover"])],
-               darkcolor=[("disabled", bg), ("pressed", p["btn_press"]), ("active", p["btn_hover"])],
-               foreground=[("disabled", p["muted"])],
-               bordercolor=[("disabled", p["border"]), ("active", p["accent"])])
-        st.configure("Stop.TButton", padding=(18, 10))
-        st.configure("Accent.TButton", background=p["accent"], foreground=p["accent_fg"],
-                     bordercolor=p["accent"], lightcolor=p["accent"], darkcolor=p["accent"],
-                     focuscolor=p["accent"], font=("Segoe UI", 12, "bold"),
-                     padding=(18, 10), **flat)
-        st.map("Accent.TButton",
-               background=[("disabled", p["accent_dis"]), ("pressed", p["accent_press"]),
-                           ("active", p["accent_hover"])],
-               lightcolor=[("disabled", p["accent_dis"]), ("pressed", p["accent_press"]),
-                           ("active", p["accent_hover"])],
-               darkcolor=[("disabled", p["accent_dis"]), ("pressed", p["accent_press"]),
-                          ("active", p["accent_hover"])],
-               foreground=[("disabled", p["accent_dis_fg"])],
-               bordercolor=[("disabled", p["accent_dis"]), ("pressed", p["accent_press"]),
-                            ("active", p["accent_hover"])])
-        st.configure("Mode.Accent.TButton", font=("Segoe UI", 10, "bold"), padding=(12, 7))
-        st.configure("Mode.TButton", font=("Segoe UI", 10, "bold"), padding=(12, 7))
-        st.configure("Update.Accent.TButton", font=("Segoe UI", 10, "bold"), padding=(12, 5))
-        st.configure("TMenubutton", background=card2, foreground=p["text"],
-                     bordercolor=p["border_strong"], arrowcolor=p["text"],
-                     padding=(12, 6), **flat)
-        st.map("TMenubutton", background=[("active", p["btn_hover"])],
-               bordercolor=[("active", p["accent"])])
-
-        # --- kotak centang
-        for name, bgc in (("TCheckbutton", bg), ("Card.TCheckbutton", card)):
-            st.configure(name, background=bgc, foreground=p["text"], focuscolor=bgc,
-                         indicatorbackground=p["field"], indicatorforeground=p["accent_fg"],
-                         indicatorcolor=p["field"], upperbordercolor=p["border_strong"],
-                         lowerbordercolor=p["border_strong"], padding=3)
-            st.map(name,
-                   background=[("active", bgc)],
-                   foreground=[("disabled", p["muted"])],
-                   indicatorbackground=[("selected", p["accent"]), ("!selected", p["field"])],
-                   indicatorcolor=[("selected", p["accent"]), ("!selected", p["field"])],
-                   indicatorforeground=[("selected", p["accent_fg"])])
-
-        # --- isian
-        st.configure("TEntry", fieldbackground=p["field"], foreground=p["text"],
-                     bordercolor=p["border_strong"], lightcolor=p["field"],
-                     darkcolor=p["field"], insertcolor=p["text"], padding=(6, 5))
-        st.map("TEntry", bordercolor=[("focus", p["accent"])],
-               lightcolor=[("focus", p["accent"])], darkcolor=[("focus", p["accent"])])
-        for name in ("TCombobox", "TSpinbox"):
-            st.configure(name, fieldbackground=p["field"], background=card2,
-                         foreground=p["text"], bordercolor=p["border_strong"],
-                         lightcolor=p["field"], darkcolor=p["field"], arrowcolor=p["text"],
-                         insertcolor=p["text"], selectbackground=p["accent"],
-                         selectforeground=p["accent_fg"], padding=(6, 4))
-            st.map(name, fieldbackground=[("readonly", p["field"]), ("disabled", bg)],
-                   foreground=[("disabled", p["muted"])],
-                   background=[("active", p["btn_hover"])],
-                   bordercolor=[("focus", p["accent"])],
-                   arrowcolor=[("disabled", p["muted"])])
-        st.map("TCombobox", selectbackground=[("readonly", p["field"])],
-               selectforeground=[("readonly", p["text"])])
-        # daftar pilihan combobox (bukan widget ttk)
-        self.option_add("*TCombobox*Listbox.background", p["field"])
-        self.option_add("*TCombobox*Listbox.foreground", p["text"])
-        self.option_add("*TCombobox*Listbox.selectBackground", p["accent"])
-        self.option_add("*TCombobox*Listbox.selectForeground", p["accent_fg"])
-        try:
-            lb = f"{self.cmb_ps}.popdown.f.l"
-            for opt, key in (("background", "field"), ("foreground", "text"),
-                             ("selectbackground", "accent"), ("selectforeground", "accent_fg")):
-                self.tk.call(lb, "configure", f"-{opt}", p[key])
-        except tk.TclError:
-            pass
-
-        # --- progress, scrollbar, tab
-        st.configure("TProgressbar", background=p["accent"], troughcolor=p["trough"],
-                     bordercolor=p["trough"], lightcolor=p["accent"],
-                     darkcolor=p["accent"], thickness=10)
-        st.configure("TScrollbar", background=card2, troughcolor=p["log_bg"],
-                     bordercolor=p["log_bg"], arrowcolor=p["muted"],
-                     lightcolor=card2, darkcolor=card2, relief="flat")
-        st.map("TScrollbar", background=[("active", p["btn_hover"])])
-        st.configure("TNotebook", background=bg, bordercolor=p["border"],
-                     borderwidth=1, tabmargins=(0, 0, 0, 0))
-        st.configure("TNotebook.Tab", background=card2, foreground=p["muted"],
-                     padding=(14, 7), bordercolor=p["border"],
-                     lightcolor=card2, darkcolor=card2)
-        st.map("TNotebook.Tab",
-               background=[("selected", card)], foreground=[("selected", p["text"])],
-               lightcolor=[("selected", card)], darkcolor=[("selected", card)])
-
-        # --- widget tk biasa
-        self.configure(bg=bg)
-        for w, opts in self._themed:
-            try:
-                w.configure(**{k: p[v] for k, v in opts.items()})
-            except tk.TclError:
-                pass
-        self.menu_help.configure(font=("Segoe UI", 10))
-        self.txt.tag_configure("ok", foreground=p["ok"])
-        self.txt.tag_configure("err", foreground=p["err"])
-        self.txt.tag_configure("skip", foreground=p["warn"])
-        self.txt.tag_configure("head", font=("Consolas", 9, "bold"), foreground=p["text"])
-        self.set_drop_hover(False)
-        self.paint_ink()
-        self.btn_theme.configure(
-            text="☀  Mode terang" if self.theme_name == "dark" else "☾  Mode gelap")
-        self.set_titlebar(self)
+    def pick(self, pair):
+        """Warna untuk widget tk biasa, yang tidak mengenal pasangan terang/gelap."""
+        return pair[1 if self.theme_name == "dark" else 0]
 
     def toggle_theme(self):
         self.theme_name = "light" if self.theme_name == "dark" else "dark"
-        self.pal = PALETTES[self.theme_name]
-        self.apply_theme()
+        ctk.set_appearance_mode(self.theme_name)
+        self.paint_plain()
         self.save_settings()
 
-    def set_drop_hover(self, on):
-        p = self.pal
-        self.drop_zone.configure(
-            bg=p["drop_hover"] if on else p["drop_bg"], fg=p["drop_fg"],
-            highlightbackground=p["drop_border"], highlightcolor=p["drop_border"])
-
-    def paint_ink(self):
-        if self._ink_good is None:
-            return
-        self.lbl_ink.configure(
-            text=self._ink_text,
-            foreground=self.pal["ok"] if self._ink_good else self.pal["err"])
+    def paint_plain(self):
+        for tag, pair in (("ok", OK), ("err", ERR), ("skip", WARN), ("head", INK)):
+            self.txt.tag_config(tag, foreground=self.pick(pair))
+        self.menu_help.configure(
+            bg=self.pick(PANEL), fg=self.pick(INK), activebackground=self.pick(RAISED),
+            activeforeground=self.pick(INK), font=(FONT_BODY, 10))
 
     # ---------- UI
-    def make_card(self, parent, title=None):
-        """Kartu putih/gelap berbingkai tipis. Return (kartu_luar, badan_untuk_isi)."""
-        outer = self.reg(tk.Frame(parent, highlightthickness=1),
-                         bg="card", highlightbackground="border", highlightcolor="border")
-        inner = ttk.Frame(outer, style="Card.TFrame", padding=(14, 10, 14, 12))
-        inner.pack(fill="both", expand=True)
-        if title:
-            ttk.Label(inner, text=title, style="CardTitle.TLabel").pack(anchor="w", pady=(0, 6))
-        body = ttk.Frame(inner, style="Card.TFrame")
-        body.pack(fill="both", expand=True)
-        return outer, body
+    def quiet_button(self, parent, text, command, **kw):
+        opts = dict(height=30, width=20, corner_radius=8, fg_color=RAISED,
+                    hover_color=RAISED_HOVER, text_color=INK, text_color_disabled=MUTED,
+                    font=self.font_body)
+        opts.update(kw)
+        return ctk.CTkButton(parent, text=text, command=command, **opts)
+
+    def segments(self, parent, values, command, **kw):
+        opts = dict(height=34, corner_radius=9, border_width=3, fg_color=PANEL,
+                    selected_color=RAISED, selected_hover_color=RAISED,
+                    unselected_color=PANEL, unselected_hover_color=RAISED_HOVER,
+                    text_color=INK, text_color_disabled=MUTED, font=self.font_bold)
+        opts.update(kw)
+        return ctk.CTkSegmentedButton(parent, values=values, command=command, **opts)
+
+    def option(self, parent, title, var, hint="", command=None, extra=None):
+        """Satu baris opsi: nama (dan penjelasan) di kiri, sakelar di kanan."""
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack(fill="x", pady=3 if hint else 1)
+        sw = ctk.CTkSwitch(row, text="", variable=var, command=command, width=38, height=26,
+                           switch_width=36, switch_height=20, onvalue=True, offvalue=False,
+                           fg_color=RAISED_HOVER, progress_color=ACCENT,
+                           button_color=INK, button_hover_color=INK)
+        sw.pack(side="right")
+        if extra:
+            extra(row).pack(side="right", padx=(0, 12))
+        text = ctk.CTkFrame(row, fg_color="transparent")
+        text.pack(side="left", fill="x", expand=True)
+        labels = [ctk.CTkLabel(text, text=title, font=self.font_body, text_color=INK,
+                               height=20, anchor="w")]
+        if hint:
+            labels.append(ctk.CTkLabel(text, text=hint, font=self.font_small,
+                                       text_color=MUTED, height=16, anchor="w"))
+        for lb in labels:
+            lb.pack(anchor="w")
+            lb.bind("<Button-1>", lambda e: sw.toggle())
+        return sw
+
+    def number(self, parent, title, control):
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack(fill="x", pady=3)
+        ctk.CTkLabel(row, text=title, font=self.font_body, text_color=INK, height=26).pack(
+            side="left")
+        control(row).pack(side="right")
 
     def build_ui(self):
-        pad = {"padx": 6, "pady": 4}
-        side = 16
-        try:
-            ttk.Style(self).theme_use("clam")  # satu-satunya tema bawaan yang bisa diwarnai penuh
-        except tk.TclError:
-            pass
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(2, weight=1)
 
-        # ===== header: judul, Bantuan, pengalih tema
-        header = ttk.Frame(self, padding=(side, 14, side, 6))
-        header.pack(fill="x")
-        try:
-            img = tk.PhotoImage(file=resource_path("icon.png"))
-            self._hdr_img = img.subsample(2, 2)
-            ttk.Label(header, image=self._hdr_img).pack(side="left", padx=(0, 10))
-        except Exception:  # noqa: BLE001
-            pass
-        titles = ttk.Frame(header)
-        titles.pack(side="left")
-        ttk.Label(titles, text=APP_NAME, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(titles, text=f"Versi {APP_VERSION}  ·  SVG ke EPS dan AI ke SVG",
-                  style="Muted.TLabel").pack(anchor="w")
-        right = ttk.Frame(header)
-        right.pack(side="right")
-        self.btn_theme = ttk.Button(right, command=self.toggle_theme)
-        self.btn_theme.pack(side="right", padx=(6, 0))
-        self.mb_help = ttk.Menubutton(right, text="Bantuan ▾")
-        self.mb_help.pack(side="right")
-        self.menu_help = self.reg(
-            tk.Menu(self.mb_help, tearoff=0, bd=0, relief="flat", activeborderwidth=0),
-            bg="card", fg="text", activebackground="accent", activeforeground="accent_fg")
-        self.menu_help.add_command(label="Cara pakai", command=lambda: self.show_about(1))
-        self.menu_help.add_command(label="Unduh Inkscape", command=self.download_inkscape)
-        self.menu_help.add_command(label="Periksa pembaruan",
-                                   command=lambda: self.check_update(True))
+        # ===== kepala
+        head = ctk.CTkFrame(self, fg_color="transparent")
+        head.grid(row=0, column=0, sticky="ew", padx=20, pady=(14, 12))
+        ctk.CTkLabel(head, text="", image=mark_image(28, solid=True)).pack(side="left")
+        ctk.CTkLabel(head, text=APP_NAME, font=self.font_brand, text_color=INK).pack(
+            side="left", padx=(12, 0))
+        self.quiet_button(head, "", self.toggle_theme, image=theme_image(), width=34,
+                          height=34, fg_color="transparent").pack(side="right")
+        self.btn_help = self.quiet_button(head, "Bantuan", self.open_help, height=34,
+                                          fg_color="transparent")
+        self.btn_help.pack(side="right", padx=(0, 4))
+        self.menu_help = m = tk.Menu(self, tearoff=0, bd=0, relief="flat", activeborderwidth=0)
+        m.add_command(label="Cara pakai", command=lambda: self.show_about("Cara pakai"))
+        m.add_command(label="Periksa pembaruan", command=lambda: self.check_update(True))
+        m.add_command(label="Pilih lokasi Inkscape", command=self.pick_ink)
+        m.add_command(label="Unduh Inkscape", command=self.download_inkscape)
+        m.add_separator()
         if active_links(DONATE_LINKS) or active_links(SOCIAL_LINKS):
-            self.menu_help.add_command(label="♥ Dukung & ikuti",
-                                       command=lambda: self.show_about(3))
-        self.menu_help.add_separator()
-        self.menu_help.add_command(label="Tentang aplikasi", command=lambda: self.show_about(0))
-        self.mb_help["menu"] = self.menu_help
+            m.add_command(label="Dukung dan ikuti", command=lambda: self.show_about("Dukung"))
+        m.add_command(label="Tentang aplikasi", command=lambda: self.show_about("Tentang"))
 
-        # ===== banner pembaruan (baru tampil bila ada versi lebih baru)
-        self.banner = self.reg(tk.Frame(self, highlightthickness=1),
-                               bg="drop_bg", highlightbackground="drop_border",
-                               highlightcolor="drop_border")
-        bin_ = ttk.Frame(self.banner, style="Banner.TFrame", padding=(12, 8))
-        bin_.pack(fill="x")
-        self.lbl_update = ttk.Label(bin_, text="", style="Banner.TLabel")
-        self.lbl_update.pack(side="left")
-        ttk.Button(bin_, text="Nanti", command=self.dismiss_update).pack(side="right")
-        ttk.Button(bin_, text="⬇ Perbarui", style="Update.Accent.TButton",
-                   command=self.do_update).pack(side="right", padx=(0, 6))
+        # ===== pemberitahuan pembaruan (baru tampil bila ada versi lebih baru)
+        self.banner = ctk.CTkFrame(self, fg_color=PANEL, border_width=1, border_color=ACCENT,
+                                   corner_radius=10)
+        self.lbl_update = ctk.CTkLabel(self.banner, text="", font=self.font_body, text_color=INK)
+        self.lbl_update.pack(side="left", padx=14, pady=8)
+        self.quiet_button(self.banner, "Nanti", self.dismiss_update).pack(
+            side="right", padx=(0, 10))
+        self.quiet_button(self.banner, "Perbarui", self.do_update, fg_color=ACCENT,
+                          hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
+                          font=self.font_bold).pack(side="right", padx=8)
 
-        # ===== pilihan mode
-        self.modebar = ttk.Frame(self)
-        self.modebar.pack(fill="x", padx=side, pady=(2, 6))
-        self.modebar.columnconfigure((0, 1), weight=1, uniform="mode")
-        self.btn_mode = {}
-        for col, (key, label) in enumerate((("svg", "SVG → EPS"),
-                                            ("ai", "AI → SVG (banyak artboard)"))):
-            b = ttk.Button(self.modebar, text=label, command=lambda k=key: self.set_mode(k))
-            b.grid(row=0, column=col, sticky="ew", padx=(0, 4) if col == 0 else (4, 0))
-            self.btn_mode[key] = b
+        body = ctk.CTkFrame(self, fg_color="transparent")
+        body.grid(row=2, column=0, sticky="nsew", padx=20)
+        body.columnconfigure(0, weight=11, uniform="body")
+        body.columnconfigure(1, weight=10, uniform="body")
+        body.rowconfigure(0, weight=1)
 
-        # ===== zona drag & drop
-        self.drop_zone = tk.Label(
-            self, font=("Segoe UI", 11, "bold"), justify="center",
-            cursor="hand2", pady=8, bd=0, highlightthickness=2)
-        self.drop_zone.pack(fill="x", padx=side, pady=(4, 8))
-        self.drop_zone.bind("<Button-1>", lambda e: self.pick_in())
-        self.drop_zone.bind("<Enter>", lambda e: self.set_drop_hover(True))
-        self.drop_zone.bind("<Leave>", lambda e: self.set_drop_hover(False))
+        # ===== kiri: sumber, tujuan, tombol utama
+        left = ctk.CTkFrame(body, fg_color="transparent")
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        self.seg_mode = self.segments(
+            left, list(MODES.values()),
+            lambda v: self.set_mode(next(k for k, name in MODES.items() if name == v)))
+        self.seg_mode.pack(fill="x")
 
-        # ===== kartu: folder & Inkscape
-        c1, f = self.make_card(self, "Folder & Inkscape")
-        c1.pack(fill="x", padx=side, pady=4)
-        f.columnconfigure(1, weight=1)
-        self.lbl_in = ttk.Label(f, style="Card.TLabel")
-        self.lbl_in.grid(row=0, column=0, sticky="w", **pad)
-        self.ent_in = ttk.Entry(f, textvariable=self.var_in)
-        self.ent_in.grid(row=0, column=1, sticky="ew", **pad)
-        ttk.Button(f, text="Pilih...", command=self.pick_in).grid(row=0, column=2, **pad)
-
-        self.lbl_out = ttk.Label(f, style="Card.TLabel")
-        self.lbl_out.grid(row=1, column=0, sticky="w", **pad)
-        self.ent_out = ttk.Entry(f, textvariable=self.var_out)
-        self.ent_out.grid(row=1, column=1, sticky="ew", **pad)
-        ttk.Button(f, text="Pilih...", command=self.pick_out).grid(row=1, column=2, **pad)
-        self.lbl_out_hint = ttk.Label(f, style="CardMuted.TLabel")
-        self.lbl_out_hint.grid(row=2, column=1, sticky="w", padx=6)
-
-        ttk.Label(f, text="Inkscape", style="Card.TLabel").grid(row=3, column=0, sticky="w", **pad)
-        ttk.Entry(f, textvariable=self.var_ink).grid(row=3, column=1, sticky="ew", **pad)
-        ttk.Button(f, text="Cari...", command=self.pick_ink).grid(row=3, column=2, **pad)
-        ink_row = ttk.Frame(f, style="Card.TFrame")
-        ink_row.grid(row=4, column=1, columnspan=2, sticky="w", padx=6, pady=(0, 2))
-        self.lbl_ink = ttk.Label(ink_row, text="", style="Card.TLabel")
-        self.lbl_ink.pack(side="left")
-        self.btn_dl = ttk.Button(ink_row, text="⬇ Unduh Inkscape", command=self.download_inkscape)
-        self.btn_recheck = ttk.Button(ink_row, text="Periksa ulang", command=self.check_inkscape)
-
-        # ===== kartu: opsi
-        c2, opt_body = self.make_card(self, "Opsi konversi")
-        c2.pack(fill="x", padx=side, pady=4)
-        o = self.opt_svg = ttk.Frame(opt_body, style="Card.TFrame")
-        for i in range(3):
-            o.columnconfigure(i, weight=1, uniform="opt")
-        cb = "Card.TCheckbutton"
-        ttk.Checkbutton(o, text="Sertakan subfolder", variable=self.var_sub,
-                        style=cb).grid(row=0, column=0, sticky="w", **pad)
-        ttk.Checkbutton(o, text="Timpa EPS yang sudah ada", variable=self.var_over,
-                        style=cb).grid(row=0, column=1, sticky="w", **pad)
-        ttk.Checkbutton(o, text="Teks jadi kurva (text to path)", variable=self.var_text,
-                        style=cb).grid(row=0, column=2, sticky="w", **pad)
-
-        ps = ttk.Frame(o, style="Card.TFrame")
-        ps.grid(row=1, column=0, sticky="w", **pad)
-        ttk.Label(ps, text="PostScript level", style="Card.TLabel").pack(side="left")
-        self.cmb_ps = ttk.Combobox(ps, textvariable=self.var_ps, values=("2", "3"),
-                                   width=4, state="readonly")
-        self.cmb_ps.pack(side="left", padx=(8, 0))
-        pj = ttk.Frame(o, style="Card.TFrame")
-        pj.grid(row=1, column=1, sticky="w", **pad)
-        ttk.Label(pj, text="Proses paralel", style="Card.TLabel").pack(side="left")
-        ttk.Spinbox(pj, from_=1, to=8, textvariable=self.var_jobs, width=4).pack(
-            side="left", padx=(8, 0))
-
-        ttk.Separator(o).grid(row=2, column=0, columnspan=3, sticky="ew", pady=8)
-
-        ttk.Checkbutton(o, text="Syarat Stock: otomatis ukuran 4–25 MP (Shutterstock)",
-                        variable=self.var_stock, style=cb).grid(
-            row=3, column=0, columnspan=2, sticky="w", **pad)
-        tf = ttk.Frame(o, style="Card.TFrame")
-        tf.grid(row=3, column=2, sticky="w", **pad)
-        ttk.Label(tf, text="Target", style="Card.TLabel").pack(side="left")
-        ttk.Spinbox(tf, from_=4.5, to=24, increment=0.5, textvariable=self.var_target,
-                    width=5).pack(side="left", padx=6)
-        ttk.Label(tf, text="MP", style="Card.TLabel").pack(side="left")
-        ttk.Checkbutton(o, text="Pangkas kanvas ke ukuran gambar (disarankan)",
-                        variable=self.var_crop, style=cb).grid(
-            row=4, column=0, columnspan=2, sticky="w", **pad)
-        ttk.Checkbutton(o, text="Mode Vecteezy: abaikan filter & periksa raster "
-                                "(cegah error \"embedded raster objects\")",
-                        variable=self.var_vecteezy, style=cb).grid(
-            row=5, column=0, columnspan=3, sticky="w", **pad)
-
-        a = self.opt_ai = ttk.Frame(opt_body, style="Card.TFrame")
-        self.chk_fit = ttk.Checkbutton(
-            a, text="Fit to art: ukuran SVG mengikuti gambar, bukan artboard",
-            variable=self.var_ai_fit, style=cb)
-        self.chk_fit.grid(row=0, column=0, columnspan=3, sticky="w", **pad)
-        self.chk_ai_text = ttk.Checkbutton(
-            a, text="Teks jadi kurva (text to path)", variable=self.var_ai_text, style=cb)
-        self.chk_ai_text.grid(row=1, column=0, sticky="w", **pad)
-        ttk.Checkbutton(a, text="Timpa hasil yang sudah ada", variable=self.var_ai_over,
-                        style=cb).grid(row=1, column=1, sticky="w", padx=(24, 6), pady=4)
-        pa = ttk.Frame(a, style="Card.TFrame")
-        pa.grid(row=1, column=2, sticky="w", padx=(24, 6), pady=4)
-        ttk.Label(pa, text="Proses paralel", style="Card.TLabel").pack(side="left")
-        ttk.Spinbox(pa, from_=1, to=8, textvariable=self.var_jobs, width=4).pack(
-            side="left", padx=(8, 0))
-        ttk.Separator(a).grid(row=2, column=0, columnspan=3, sticky="ew", pady=8)
-        ttk.Checkbutton(a, text="Mode MiriCanvas: bersihkan SVG, buat PNG bila tidak cocok",
-                        variable=self.var_miri, command=self.on_miri, style=cb).grid(
-            row=3, column=0, columnspan=2, sticky="w", **pad)
-        pm = ttk.Frame(a, style="Card.TFrame")
-        pm.grid(row=3, column=2, sticky="w", padx=(24, 6), pady=4)
-        ttk.Label(pm, text="Maks. warna", style="Card.TLabel").pack(side="left")
-        self.spn_miri = ttk.Spinbox(pm, from_=1, to=30, textvariable=self.var_miri_colors,
-                                    width=4)
-        self.spn_miri.pack(side="left", padx=(8, 0))
-
-        # ===== tombol utama
-        btns = ttk.Frame(self)
-        btns.pack(fill="x", padx=side, pady=(10, 4))
-        self.btn_start = ttk.Button(btns, style="Accent.TButton",
-                                    command=self.start)
+        actions = ctk.CTkFrame(left, fg_color="transparent")
+        actions.pack(side="bottom", fill="x")
+        self.btn_start = ctk.CTkButton(
+            actions, text="", command=self.start, height=48, corner_radius=10,
+            fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
+            font=self.font_action)
         self.btn_start.pack(side="left", fill="x", expand=True)
-        self.btn_stop = ttk.Button(btns, text="Batal", style="Stop.TButton",
-                                   command=self.stop, state="disabled")
-        self.btn_stop.pack(side="left", padx=(8, 0))
+        self.btn_stop = self.quiet_button(actions, "Batalkan", self.stop, height=48,
+                                          corner_radius=10, font=self.font_action)
+        self.btn_open = self.quiet_button(actions, "Buka hasil", self.open_out, height=48,
+                                          width=120, corner_radius=10, font=self.font_bold)
 
-        # ===== progress
-        prog = ttk.Frame(self)
-        prog.pack(fill="x", padx=side, pady=(4, 2))
-        self.pbar = ttk.Progressbar(prog, mode="determinate", maximum=100)
-        self.pbar.pack(fill="x")
-        self.lbl_prog = ttk.Label(prog, text="Siap.", style="Muted.TLabel")
-        self.lbl_prog.pack(anchor="w", pady=(4, 2))
+        dest = ctk.CTkFrame(left, fg_color="transparent")
+        dest.pack(side="bottom", fill="x", pady=10)
+        ctk.CTkLabel(dest, text="Simpan ke", font=self.font_body, text_color=MUTED).pack(
+            side="left", padx=(4, 10))
+        self.btn_pick_out = self.quiet_button(dest, "Ubah", self.pick_out)
+        self.btn_pick_out.pack(side="right")
+        self.btn_auto_out = self.quiet_button(dest, "Otomatis", self.auto_out)
+        self.lbl_out = ctk.CTkLabel(dest, text="", font=self.font_body, text_color=INK,
+                                    anchor="w")
+        self.lbl_out.pack(side="left", fill="x", expand=True)
 
-        # ===== baris bawah (dipasang sebelum log agar tetap terlihat saat jendela dikecilkan)
-        bottom = ttk.Frame(self, padding=(side, 4, side, 12))
-        bottom.pack(side="bottom", fill="x", before=header)  # selalu terlihat
-        self.btn_open = ttk.Button(bottom, text="Buka folder hasil",
-                                   command=self.open_out, state="disabled")
-        self.btn_open.pack(side="left")
-        self.btn_csv = ttk.Button(bottom, text="Simpan laporan CSV...",
-                                  command=self.save_report, state="disabled")
-        self.btn_csv.pack(side="left", padx=6)
-        ttk.Button(bottom, text="Tentang", command=lambda: self.show_about(0)).pack(side="right")
-        if active_links(DONATE_LINKS):
-            ttk.Button(bottom, text="♥ Dukung", command=lambda: self.show_about(3)).pack(
-                side="right", padx=6)
+        self.stage = ctk.CTkFrame(left, fg_color=PANEL, border_width=1, border_color=LINE,
+                                  corner_radius=14)
+        self.stage.pack(fill="both", expand=True, pady=(10, 0))
+        inner = ctk.CTkFrame(self.stage, fg_color="transparent")
+        inner.place(relx=0.5, rely=0.5, anchor="center")
+        self.lbl_mark = ctk.CTkLabel(inner, text="", image=mark_image(104))
+        self.lbl_mark.pack()
+        self.lbl_stage = ctk.CTkLabel(inner, text="", font=self.font_stage, text_color=INK)
+        self.lbl_stage.pack(pady=(18, 0))
+        self.lbl_stage_sub = ctk.CTkLabel(inner, text="", font=self.font_body, text_color=MUTED)
+        self.lbl_stage_sub.pack()
+        for w in (self.stage, inner, self.lbl_mark, self.lbl_stage, self.lbl_stage_sub):
+            w.bind("<Button-1>", lambda e: self.running or self.pick_in())
+            w.bind("<Enter>", lambda e: self.set_stage_hover(True))
+            w.bind("<Leave>", lambda e: self.after(30, self.check_stage_leave))
 
-        # ===== kartu: log
-        c3, lf = self.make_card(self, "Log & laporan")
-        c3.pack(fill="both", expand=True, padx=side, pady=4)
-        self.txt = self.reg(
-            tk.Text(lf, height=8, wrap="none", state="disabled", font=("Consolas", 9),
-                    relief="flat", bd=0, highlightthickness=0, padx=8, pady=6),
-            bg="log_bg", fg="text", insertbackground="text",
-            selectbackground="accent", selectforeground="accent_fg")
-        sb = ttk.Scrollbar(lf, command=self.txt.yview)
-        self.txt.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
-        self.txt.pack(side="left", fill="both", expand=True)
+        # ===== kanan: opsi atau hasil
+        right = ctk.CTkFrame(body, fg_color="transparent")
+        right.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        self.seg_view = self.segments(right, ["Opsi", "Hasil"], self.show_view)
+        self.seg_view.pack(fill="x")
+        panel = ctk.CTkFrame(right, fg_color=PANEL, border_width=1, border_color=LINE,
+                             corner_radius=14)
+        panel.pack(fill="both", expand=True, pady=(10, 0))
+        self.view_opt = ctk.CTkFrame(panel, fg_color="transparent")
+        self.view_log = ctk.CTkFrame(panel, fg_color="transparent")
+        self.build_options()
+        self.build_results()
 
-        self.apply_theme()
-        self.set_mode(self.mode)
+        # ===== kaki: Inkscape dan versi
+        foot = ctk.CTkFrame(self, fg_color="transparent", height=30)
+        foot.grid(row=3, column=0, sticky="ew", padx=24, pady=(8, 10))
+        self.lbl_ink = ctk.CTkLabel(foot, text="", font=self.font_small, text_color=MUTED)
+        self.lbl_ink.pack(side="left")
+        self.btn_dl = self.quiet_button(foot, "Unduh Inkscape", self.download_inkscape,
+                                        height=26, font=self.font_small)
+        self.btn_recheck = self.quiet_button(foot, "Pilih lokasi", self.pick_ink,
+                                             height=26, font=self.font_small)
+        ctk.CTkLabel(foot, text=f"Versi {APP_VERSION}", font=self.font_small,
+                     text_color=MUTED).pack(side="right")
+        self.paint_plain()
+        self.show_view("Opsi")
+
+    def build_options(self):
+        o = self.opt_svg = ctk.CTkFrame(self.view_opt, fg_color="transparent")
+        self.option(o, "Ukuran Shutterstock", self.var_stock, "Otomatis antara 4 dan 25 MP",
+                    extra=lambda r: Stepper(r, self, self.var_target, 4.5, 24, 0.5, " MP"))
+        self.option(o, "Mode Vecteezy", self.var_vecteezy,
+                    "Abaikan filter, periksa objek raster")
+        self.option(o, "Pangkas kanvas ke ukuran gambar", self.var_crop)
+        self.option(o, "Teks jadi kurva", self.var_text)
+        self.option(o, "Sertakan subfolder", self.var_sub, command=self.refresh_stage)
+        self.option(o, "Timpa EPS yang sudah ada", self.var_over)
+        self.number(o, "PostScript level", lambda r: self.segments(
+            r, ["2", "3"], None, variable=self.var_ps, height=28, fg_color=RAISED,
+            unselected_color=RAISED, selected_color=PANEL, selected_hover_color=PANEL,
+            border_width=2))
+        self.number(o, "Proses paralel", lambda r: Stepper(r, self, self.var_jobs, 1, 8))
+
+        a = self.opt_ai = ctk.CTkFrame(self.view_opt, fg_color="transparent")
+        self.option(a, "Mode MiriCanvas", self.var_miri,
+                    "Bersihkan SVG, buat PNG bila tidak cocok", command=self.on_miri)
+        self.sw_fit = self.option(a, "Fit to art", self.var_ai_fit,
+                                  "Ukuran SVG mengikuti gambar, bukan artboard")
+        self.sw_ai_text = self.option(a, "Teks jadi kurva", self.var_ai_text)
+        self.option(a, "Timpa hasil yang sudah ada", self.var_ai_over)
+
+        def colors(row):
+            self.step_miri = Stepper(row, self, self.var_miri_colors, 1, 30)
+            return self.step_miri
+        self.number(a, "Maks. warna MiriCanvas", colors)
+        self.number(a, "Proses paralel", lambda r: Stepper(r, self, self.var_jobs, 1, 8))
+
+    def build_results(self):
+        v = self.view_log
+        counts = ctk.CTkFrame(v, fg_color="transparent")
+        counts.pack(fill="x")
+        self.counts = {}
+        for i, (key, label) in enumerate((("ok", "Berhasil"), ("check", "Perlu dicek"),
+                                          ("err", "Gagal"), ("skip", "Dilewati"))):
+            counts.columnconfigure(i, weight=1, uniform="count")
+            cell = ctk.CTkFrame(counts, fg_color="transparent")
+            cell.grid(row=0, column=i, sticky="w")
+            num = ctk.CTkLabel(cell, text="0", font=self.font_stage, text_color=MUTED, height=26)
+            num.pack(anchor="w")
+            ctk.CTkLabel(cell, text=label, font=self.font_small, text_color=MUTED,
+                         height=16).pack(anchor="w")
+            self.counts[key] = num
+        self.txt = ctk.CTkTextbox(
+            v, fg_color="transparent", text_color=MUTED, font=self.font_small, wrap="word",
+            corner_radius=0, border_spacing=0, scrollbar_button_color=RAISED,
+            scrollbar_button_hover_color=RAISED_HOVER, height=100)
+        self.btn_csv = self.quiet_button(v, "Simpan laporan CSV", self.save_report,
+                                         state="disabled")
+        self.btn_csv.pack(side="bottom", anchor="w", pady=(8, 0))
+        self.txt.pack(fill="both", expand=True, pady=(12, 0))
+        self.log("Hasil tiap file muncul di sini saat konversi berjalan.")
+
+    def show_view(self, name):
+        self.seg_view.set(name)
+        self.view_opt.pack_forget()
+        self.view_log.pack_forget()
+        (self.view_log if name == "Hasil" else self.view_opt).pack(
+            fill="both", expand=True, padx=16, pady=14)
+
+    def open_help(self):
+        b = self.btn_help
+        self.menu_help.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height() + 4)
+
+    # ---------- kotak besar: sumber file dan progress
+    def set_mark(self, level=0.0, hot=False):
+        self.lbl_mark.configure(image=mark_image(104, level, hot))
+
+    def set_stage_hover(self, on):
+        if self.running or on == self.stage_hover:
+            return
+        self.stage_hover = on
+        self.stage.configure(border_color=ACCENT if on else LINE)
+        self.set_mark(self.level, on)
+
+    def check_stage_leave(self):
+        """Pindah antar bagian di dalam kotak bukan berarti kursor keluar."""
+        x, y = self.winfo_pointerxy()
+        s = self.stage
+        inside = (0 <= x - s.winfo_rootx() < s.winfo_width()
+                  and 0 <= y - s.winfo_rooty() < s.winfo_height())
+        if not inside:
+            self.set_stage_hover(False)
+
+    def set_stage(self, title, sub, color=INK):
+        self.lbl_stage.configure(text=shorten(title, 30), text_color=color)
+        self.lbl_stage_sub.configure(text=shorten(sub, 58))
+
+    def refresh_stage(self):
+        """Tampilkan sumber yang sedang dipilih dan folder tujuannya."""
+        ai = self.mode == "ai"
+        src = (self.var_ai_in if ai else self.var_in).get().strip()
+        self.out_root = self.resolve_out()
+        ready = False
+        if ai and os.path.isfile(src):
+            self.set_stage(os.path.basename(src), "File siap dipecah. Klik untuk mengganti.")
+            ready = True
+        elif not ai and os.path.isdir(src):
+            try:
+                n = len(self.collect_files(src))
+            except OSError:
+                n = 0
+            self.set_stage(os.path.basename(os.path.normpath(src)) or src,
+                           f"{n} file SVG siap dikonversi. Klik untuk mengganti." if n
+                           else "Tidak ada file SVG di folder ini. Klik untuk mengganti.")
+            ready = n > 0
+        elif ai:
+            self.set_stage("Tarik file .ai ke sini", "atau klik untuk memilih file")
+        else:
+            self.set_stage("Tarik folder SVG ke sini", "atau klik untuk memilih folder")
+        self.level = self.level_target = 0.0
+        self.set_mark(0, self.stage_hover)
+        self.btn_start.configure(state="normal" if ready else "disabled",
+                                 fg_color=ACCENT if ready else RAISED,
+                                 text_color_disabled=MUTED)
+        self.btn_open.pack_forget()
+        custom = (self.var_ai_out if ai else self.var_out).get().strip()
+        self.lbl_out.configure(
+            text=shorten(custom, 34) if custom else f"Subfolder {self.auto_sub()}")
+        if custom:
+            self.btn_auto_out.pack(side="right", padx=(0, 6), after=self.btn_pick_out)
+        else:
+            self.btn_auto_out.pack_forget()
+
+    def auto_sub(self):
+        if self.mode == "ai":
+            return "MiriCanvas" if self.var_miri.get() else "SVG"
+        return "EPS"
+
+    def resolve_out(self):
+        if self.mode == "ai":
+            src = self.var_ai_in.get().strip()
+            return self.var_ai_out.get().strip() or os.path.join(
+                os.path.dirname(os.path.abspath(src)), self.auto_sub())
+        return self.var_out.get().strip() or os.path.join(self.var_in.get().strip(), "EPS")
+
+    def animate_level(self):
+        """Isi logo mengejar progress sebenarnya dengan halus."""
+        if not self.running:
+            return
+        gap = self.level_target - self.level
+        if gap > 0.002:
+            self.level = min(self.level_target, self.level + max(gap * 0.18, 0.004))
+            self.set_mark(self.level)
+        self.after(40, self.animate_level)
 
     def set_mode(self, mode):
-        """Pindah antara SVG -> EPS dan AI -> SVG."""
-        if self.worker and self.worker.is_alive():
-            return
         self.mode = mode
-        ai = mode == "ai"
-        for key, b in self.btn_mode.items():
-            b.configure(style="Mode.Accent.TButton" if key == mode else "Mode.TButton")
-        what = "FILE .AI" if ai else "FOLDER SVG"
-        pick = "file .ai" if ai else "folder SVG"
-        self.drop_zone.configure(
-            text=f"⬇  Tarik & letakkan {what} di sini\natau klik untuk memilih {pick}" if HAS_DND
-            else f"Klik untuk memilih {pick}\n(drag & drop tidak aktif: pip install tkinterdnd2)")
-        self.lbl_in.configure(text="File AI" if ai else "Folder SVG")
-        self.lbl_out.configure(text="Folder SVG" if ai else "Folder EPS")
+        self.seg_mode.set(MODES[mode])
+        self.opt_svg.pack_forget()
+        self.opt_ai.pack_forget()
+        (self.opt_ai if mode == "ai" else self.opt_svg).pack(fill="x")
+        self.btn_start.configure(text=START_LABEL[mode])
+        self.show_view("Opsi")
         self.on_miri()
-        self.ent_in.configure(textvariable=self.var_ai_in if ai else self.var_in)
-        self.ent_out.configure(textvariable=self.var_ai_out if ai else self.var_out)
-        (self.opt_svg if ai else self.opt_ai).pack_forget()
-        (self.opt_ai if ai else self.opt_svg).pack(fill="x")
-        self.btn_start.configure(text="▶  UBAH KE SVG" if ai else "▶  KONVERSI SEKARANG")
 
     def on_miri(self):
         """Mode MiriCanvas selalu memakai Fit to art dan teks jadi kurva."""
         miri = self.var_miri.get()
-        for w in (self.chk_fit, self.chk_ai_text):
-            w.configure(state="disabled" if miri else "normal")
-        self.spn_miri.configure(state="normal" if miri else "disabled")
-        if self.mode == "ai":
-            sub, where = "MiriCanvas" if miri else "SVG", "di samping file .ai"
-        else:
-            sub, where = "EPS", "di folder SVG"
-        self.lbl_out_hint.configure(
-            text=f'Kosongkan = otomatis dibuat subfolder "{sub}" {where}')
+        for w in (self.sw_fit, self.sw_ai_text):
+            w.configure(state="disabled" if miri else "normal",
+                        progress_color=MUTED if miri else ACCENT)
+        self.step_miri.enable(miri)
+        self.refresh_stage()
 
     # ---------- helpers
     def log(self, text, tag=None):
@@ -1317,26 +1285,28 @@ class App(BaseTk):
         self.txt.see("end")
         self.txt.configure(state="disabled")
 
-    def check_inkscape(self, _event=None):
+    def clear_log(self):
+        self.txt.configure(state="normal")
+        self.txt.delete("1.0", "end")
+        self.txt.configure(state="disabled")
+
+    def check_inkscape(self):
         p = self.var_ink.get()
         if not (p and os.path.isfile(p)):
             p = find_inkscape("")  # coba deteksi ulang (mis. setelah Inkscape diinstal)
             if p:
                 self.var_ink.set(p)
         if p and os.path.isfile(p):
-            v = inkscape_version(p)
-            self._ink_good = True
-            self._ink_text = f"✔ {v}" if v else "✔ Ditemukan"
-            self.paint_ink()
+            self.lbl_ink.configure(text="Inkscape siap", text_color=MUTED)
             self.btn_dl.pack_forget()
             self.btn_recheck.pack_forget()
-            return True
-        self._ink_good = False
-        self._ink_text = "✖ Inkscape belum terinstal."
-        self.paint_ink()
-        self.btn_dl.pack(side="left", padx=(8, 4))
+            threading.Thread(target=lambda: self.q.put(("ink", inkscape_version(p))),
+                             daemon=True).start()
+            return
+        self.lbl_ink.configure(text="Inkscape belum terpasang. Konversi membutuhkannya.",
+                               text_color=ERR)
+        self.btn_dl.pack(side="left", padx=(12, 6))
         self.btn_recheck.pack(side="left")
-        return False
 
     def inkscape_ok(self):
         p = self.var_ink.get().strip()
@@ -1347,10 +1317,9 @@ class App(BaseTk):
         messagebox.showinfo(
             APP_NAME,
             "Halaman unduhan Inkscape dibuka di browser.\n\n"
-            "1. Pilih Windows, lalu unduh installer (versi 1.x).\n"
-            "2. Instal Inkscape.\n"
-            "3. Kembali ke aplikasi ini, lalu klik \"Periksa ulang\" "
-            "(atau cukup klik jendela ini, akan terdeteksi otomatis).")
+            "1. Pilih Windows, lalu unduh installer versi 1.x.\n"
+            "2. Pasang Inkscape.\n"
+            "3. Kembali ke aplikasi ini. Inkscape akan terdeteksi otomatis.")
 
     # ---------- pembaruan
     def check_update(self, manual=False):
@@ -1358,7 +1327,7 @@ class App(BaseTk):
             if manual:
                 messagebox.showinfo(
                     APP_NAME, "Alamat GitHub untuk pembaruan belum diisi.\n\n"
-                              "Isi GITHUB_REPO di svg2eps_converter.py terlebih dahulu.")
+                              "Isi GITHUB_REPO di aktype_artconverter.py terlebih dahulu.")
             return
 
         def work():
@@ -1373,26 +1342,24 @@ class App(BaseTk):
         if info is None:
             if manual:
                 messagebox.showwarning(
-                    APP_NAME, "Tidak bisa memeriksa pembaruan.\n\nPastikan internet aktif, "
-                              "repositori GitHub bersifat publik, dan sudah ada minimal "
-                              f"satu Release.\n\n{err}")
+                    APP_NAME, "Tidak bisa memeriksa pembaruan. Pastikan internet aktif, "
+                              f"lalu coba lagi.\n\n{err}")
             return
         if parse_version(info["version"]) > parse_version(APP_VERSION):
             if not manual and info["version"] == self.skip_version:
                 return
             self.show_update_banner(info)
         elif manual:
-            messagebox.showinfo(APP_NAME, f"Anda sudah memakai versi terbaru (v{APP_VERSION}).")
+            messagebox.showinfo(APP_NAME, f"Anda sudah memakai versi terbaru ({APP_VERSION}).")
 
     def show_update_banner(self, info):
         self._update_info = info
-        text = f"Versi {info['version']} tersedia (Anda memakai {APP_VERSION})."
+        text = f"Versi {info['version']} tersedia."
         first = info["notes"].splitlines()[0].strip() if info["notes"] else ""
         if first:
-            text += f"  {first[:70]}"
+            text += f" {first[:70]}"
         self.lbl_update.configure(text=text)
-        if not self.banner.winfo_ismapped():
-            self.banner.pack(fill="x", padx=16, pady=(0, 6), before=self.modebar)
+        self.banner.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 12))
 
     def do_update(self):
         if self._update_info:
@@ -1402,155 +1369,130 @@ class App(BaseTk):
         if self._update_info:
             self.skip_version = self._update_info["version"]
             self.save_settings()
-        self.banner.pack_forget()
+        self.banner.grid_forget()
 
     # ---------- dialog Tentang
-    def show_about(self, tab=0):
-        p = self.pal
-        win = tk.Toplevel(self)
-        win.configure(bg=p["bg"])
-        win.title(f"Tentang - {APP_NAME}")
+    def show_about(self, tab="Tentang"):
+        win = ctk.CTkToplevel(self, fg_color=BG)
+        win.title(f"Tentang {APP_NAME}")
         win.transient(self)
         win.resizable(False, False)
-        try:
-            win.iconbitmap(resource_path("icon.ico"))
-        except Exception:  # noqa: BLE001
-            pass
+        self.set_icon(win)
 
-        head = ttk.Frame(win, padding=(18, 16, 18, 6))
-        head.pack(fill="x")
-        try:
-            self._about_img = tk.PhotoImage(file=resource_path("icon.png"))
-            ttk.Label(head, image=self._about_img).pack(side="left", padx=(0, 12))
-        except Exception:  # noqa: BLE001
-            pass
-        titles = ttk.Frame(head)
-        titles.pack(side="left")
-        ttk.Label(titles, text=APP_NAME, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(titles, text=f"Versi {APP_VERSION}", style="Muted.TLabel").pack(anchor="w")
+        head = ctk.CTkFrame(win, fg_color="transparent")
+        head.pack(fill="x", padx=22, pady=(20, 12))
+        ctk.CTkLabel(head, text="", image=mark_image(44, solid=True)).pack(side="left")
+        names = ctk.CTkFrame(head, fg_color="transparent")
+        names.pack(side="left", padx=16)
+        ctk.CTkLabel(names, text=APP_NAME, font=self.font_stage, text_color=INK,
+                     height=26).pack(anchor="w")
+        ctk.CTkLabel(names, text=f"Versi {APP_VERSION}", font=self.font_small,
+                     text_color=MUTED, height=18).pack(anchor="w")
 
-        nb = ttk.Notebook(win)
-        nb.pack(fill="both", expand=True, padx=18, pady=8)
-        for title, body in (("Tentang", ABOUT_TEXT), ("Cara pakai", HELP_TEXT),
-                            ("Lisensi", LICENSE_TEXT)):
-            f = ttk.Frame(nb, style="Card.TFrame")
-            t = tk.Text(f, width=66, height=17, wrap="word", relief="flat", bd=0,
-                        highlightthickness=0, font=("Segoe UI", 10), padx=12, pady=10,
-                        bg=p["card"], fg=p["text"], selectbackground=p["accent"],
-                        selectforeground=p["accent_fg"])
+        box = ctk.CTkFrame(win, fg_color=PANEL, border_width=1, border_color=LINE,
+                           corner_radius=14, width=560, height=330)
+        box.pack_propagate(False)
+        pages = {}
+        for name, body in (("Tentang", ABOUT_TEXT), ("Cara pakai", HELP_TEXT),
+                           ("Lisensi", LICENSE_TEXT)):
+            t = ctk.CTkTextbox(box, fg_color="transparent", text_color=INK, font=self.font_body,
+                               wrap="word", scrollbar_button_color=RAISED,
+                               scrollbar_button_hover_color=RAISED_HOVER)
             t.insert("1.0", body)
             t.configure(state="disabled")
-            t.pack(fill="both", expand=True)
-            nb.add(f, text=title)
-        donate = active_links(DONATE_LINKS)
-        social = active_links(SOCIAL_LINKS)
+            pages[name] = t
+        donate, social = active_links(DONATE_LINKS), active_links(SOCIAL_LINKS)
         if donate or social:
-            f = ttk.Frame(nb, style="Card.TFrame")
-            if donate:
-                ttk.Label(f, text=DONATE_MESSAGE, wraplength=520, justify="left",
-                          style="Card.TLabel").pack(anchor="w", padx=14, pady=(14, 8))
-                row = ttk.Frame(f, style="Card.TFrame")
-                row.pack(anchor="w", padx=14, pady=4)
-                for label, url in donate:
-                    ttk.Button(row, text=f"♥ {label}",
-                               command=lambda u=url: open_link(u)).pack(side="left", padx=(0, 6))
-            if social:
-                ttk.Separator(f).pack(fill="x", padx=14, pady=12)
-                ttk.Label(f, text="Ikuti & hubungi saya", style="CardTitle.TLabel").pack(
-                    anchor="w", padx=14, pady=(0, 6))
-                grid = ttk.Frame(f, style="Card.TFrame")
-                grid.pack(anchor="w", padx=14)
-                for i, (label, url) in enumerate(social):
-                    ttk.Button(grid, text=label, width=14,
-                               command=lambda u=url: open_link(u)).grid(
-                        row=i // 4, column=i % 4, padx=(0, 6), pady=3, sticky="w")
-            nb.add(f, text="Dukung & Ikuti")
-        nb.select(min(tab, len(nb.tabs()) - 1))
+            f = pages["Dukung"] = ctk.CTkFrame(box, fg_color="transparent")
+            for text, links, main in ((DONATE_MESSAGE, donate, True),
+                                      ("Ikuti dan hubungi saya:", social, False)):
+                if not links:
+                    continue
+                ctk.CTkLabel(f, text=text, font=self.font_body, text_color=INK,
+                             wraplength=510, justify="left").pack(anchor="w", pady=(4, 10))
+                row = ctk.CTkFrame(f, fg_color="transparent")
+                row.pack(anchor="w", pady=(0, 18))
+                style = dict(fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
+                             font=self.font_bold) if main else {}
+                for i, (label, url) in enumerate(links):
+                    self.quiet_button(row, label, lambda u=url: open_link(u), width=110,
+                                      **style).grid(row=i // 4, column=i % 4,
+                                                    padx=(0, 8), pady=4)
 
-        btns = ttk.Frame(win, padding=(18, 4, 18, 16))
-        btns.pack(fill="x")
-        if WEBSITE:
-            ttk.Button(btns, text="Buka situs", command=lambda: webbrowser.open(WEBSITE)).pack(
-                side="left")
-        ttk.Button(btns, text="Halaman Inkscape",
-                   command=lambda: webbrowser.open("https://inkscape.org")).pack(
-            side="left", padx=(6, 0))
-        ttk.Button(btns, text="Tutup", command=win.destroy).pack(side="right")
+        def show(name):
+            for page in pages.values():
+                page.pack_forget()
+            pages[name].pack(fill="both", expand=True, padx=16, pady=14)
+            seg.set(name)
+
+        seg = self.segments(win, list(pages), show)
+        seg.pack(fill="x", padx=22)
+        box.pack(padx=22, pady=10)
+        show(tab if tab in pages else "Tentang")
+        self.quiet_button(win, "Tutup", win.destroy, width=90, height=34).pack(
+            anchor="e", padx=22, pady=(0, 18))
 
         win.bind("<Escape>", lambda e: win.destroy())
         win.update_idletasks()
-        x = self.winfo_x() + (self.winfo_width() - win.winfo_width()) // 2
-        y = self.winfo_y() + (self.winfo_height() - win.winfo_height()) // 2
+        x = self.winfo_rootx() + (self.winfo_width() - win.winfo_reqwidth()) // 2
+        y = self.winfo_rooty() + (self.winfo_height() - win.winfo_reqheight()) // 2
         win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
-        self.set_titlebar(win)
-        win.grab_set()
+        win.after(60, lambda: win.winfo_exists() and (win.grab_set(), win.focus_set()))
 
     # ---------- drag & drop
     def setup_dnd(self):
-        if not HAS_DND:
+        if not self.has_dnd:
             return
-        for w in (self, self.drop_zone, self.ent_in):
+        for w in (self, self.stage):
             w.drop_target_register(DND_FILES)
             w.dnd_bind("<<Drop>>", self.on_drop_in)
-            w.dnd_bind("<<DropEnter>>", lambda e: self.set_drop_hover(True))
-            w.dnd_bind("<<DropLeave>>", lambda e: self.set_drop_hover(False))
-        self.ent_out.drop_target_register(DND_FILES)
-        self.ent_out.dnd_bind("<<Drop>>", self.on_drop_out)
-
-    def _dropped_folder(self, event):
-        """Ambil folder dari hasil drop (folder langsung, atau folder induk dari file)."""
-        self.set_drop_hover(False)
-        items = self.tk.splitlist(event.data)
-        if not items:
-            return ""
-        path = items[0]
-        return path if os.path.isdir(path) else os.path.dirname(path)
+            w.dnd_bind("<<DropEnter>>", lambda e: self.set_stage_hover(True))
+            w.dnd_bind("<<DropLeave>>", lambda e: self.set_stage_hover(False))
 
     def on_drop_in(self, event):
-        if self.worker and self.worker.is_alive():
-            self.set_drop_hover(False)
+        self.set_stage_hover(False)
+        if self.running:
             return
-        ai = [p for p in self.tk.splitlist(event.data)
-              if p.lower().endswith(".ai") and os.path.isfile(p)]
+        items = self.tk.splitlist(event.data)
+        if not items:
+            return
+        ai = [p for p in items if p.lower().endswith(".ai") and os.path.isfile(p)]
         if ai:
-            self.set_drop_hover(False)
-            self.set_mode("ai")
             self.var_ai_in.set(os.path.normpath(ai[0]))
-            more = f" ({len(ai) - 1} file lain diabaikan, satu file per proses)" if ai[1:] else ""
-            self.lbl_prog.configure(
-                text=f"File dipilih: {os.path.basename(ai[0])}{more}. Klik UBAH KE SVG.")
+            self.set_mode("ai")
+            if ai[1:]:
+                self.lbl_stage_sub.configure(
+                    text=f"{len(ai) - 1} file lain diabaikan: satu file .ai per proses.")
             return
+        path = items[0]  # folder langsung, atau folder induk dari file yang ditarik
+        self.var_in.set(os.path.normpath(path if os.path.isdir(path) else os.path.dirname(path)))
         self.set_mode("svg")
-        folder = self._dropped_folder(event)
-        if folder:
-            self.var_in.set(os.path.normpath(folder))
-            n = len([f for f in os.listdir(folder) if f.lower().endswith(".svg")])
-            self.lbl_prog.configure(text=f"Folder dipilih: {n} file SVG ditemukan. "
-                                         "Klik KONVERSI SEKARANG.")
-
-    def on_drop_out(self, event):
-        folder = self._dropped_folder(event)
-        if folder:
-            (self.var_ai_out if self.mode == "ai" else self.var_out).set(
-                os.path.normpath(folder))
 
     def pick_in(self):
+        if self.running:
+            return
         if self.mode == "ai":
             p = filedialog.askopenfilename(
                 title="Pilih file Adobe Illustrator",
                 filetypes=[("Adobe Illustrator", "*.ai"), ("Semua file", "*.*")])
-            if p:
-                self.var_ai_in.set(os.path.normpath(p))
-            return
-        d = filedialog.askdirectory(title="Pilih folder berisi SVG")
-        if d:
-            self.var_in.set(d)
+            var = self.var_ai_in
+        else:
+            p = filedialog.askdirectory(title="Pilih folder berisi SVG")
+            var = self.var_in
+        if p:
+            var.set(os.path.normpath(p))
+            self.refresh_stage()
 
     def pick_out(self):
         ai = self.mode == "ai"
         d = filedialog.askdirectory(title=f"Pilih folder tujuan {'SVG' if ai else 'EPS'}")
         if d:
-            (self.var_ai_out if ai else self.var_out).set(d)
+            (self.var_ai_out if ai else self.var_out).set(os.path.normpath(d))
+            self.refresh_stage()
+
+    def auto_out(self):
+        (self.var_ai_out if self.mode == "ai" else self.var_out).set("")
+        self.refresh_stage()
 
     def pick_ink(self):
         f = filedialog.askopenfilename(
@@ -1586,25 +1528,24 @@ class App(BaseTk):
             return
         if not os.path.isfile(ink):
             if messagebox.askyesno(
-                    APP_NAME, "Inkscape belum terinstal di PC ini.\n\n"
+                    APP_NAME, "Inkscape belum terpasang di PC ini.\n\n"
                               "Buka halaman unduhan Inkscape sekarang?"):
                 self.download_inkscape()
             return
 
+        self.out_root = self.resolve_out()
         if ai:
             self.start_ai(ink, ai_file)
             return
-        self.out_root = self.var_out.get().strip() or os.path.join(in_root, "EPS")
         files = self.collect_files(in_root)
         if not files:
             messagebox.showinfo(APP_NAME, "Tidak ada file .svg di folder tersebut.")
             return
 
         self.reset_run(len(files))
-        self.log(f"Mulai: {self.total} file | Output: {self.out_root}", "head")
-        if self.var_vecteezy.get():
-            self.log("Mode Vecteezy aktif: filter diabaikan, hasil diperiksa dari objek raster.")
+        self.log(f"{self.total} file, disimpan ke {self.out_root}")
         self.set_running(True)
+        self.set_stage("0%", f"0 dari {self.total} file")
 
         opts = {"overwrite": self.var_over.get(), "text_to_path": self.var_text.get(),
                 "ps_level": self.var_ps.get(),
@@ -1612,10 +1553,12 @@ class App(BaseTk):
                 "target_mp": float(self.var_target.get() or 6.0),
                 "ignore_filters": self.var_vecteezy.get(),
                 "check_raster": self.var_vecteezy.get()}
+        self.launch(self.run_all, ink, in_root, files, opts)
+
+    def launch(self, func, *args):
         jobs = max(1, min(8, int(self.var_jobs.get() or 1)))
         self.t_start = time.time()
-        self.worker = threading.Thread(
-            target=self.run_all, args=(ink, in_root, files, opts, jobs), daemon=True)
+        self.worker = threading.Thread(target=func, args=(*args, jobs), daemon=True)
         self.worker.start()
 
     def reset_run(self, total):
@@ -1625,37 +1568,27 @@ class App(BaseTk):
         self.results.clear()
         self.total, self.done = total, 0
         self.stop_event.clear()
-        self.pbar.configure(value=0)
-        self.txt.configure(state="normal")
-        self.txt.delete("1.0", "end")
-        self.txt.configure(state="disabled")
+        self.level = self.level_target = 0.0
+        self.set_mark()
+        self.clear_log()
+        self.paint_counts()
 
     def start_ai(self, ink, src):
         miri = self.var_miri.get()
         if miri and miricanvas is None:
             messagebox.showerror(APP_NAME, "Modul picosvg belum terpasang (pip install picosvg).")
             return
-        try:
-            max_colors = max(1, int(self.var_miri_colors.get()))
-        except ValueError:
-            max_colors = 5
-        self.var_miri_colors.set(str(max_colors))
-        self.out_root = self.var_ai_out.get().strip() or os.path.join(
-            os.path.dirname(os.path.abspath(src)), "MiriCanvas" if miri else "SVG")
         self.reset_run(0)
         opts = {"fit": self.var_ai_fit.get(), "text_to_path": self.var_ai_text.get(),
-                "overwrite": self.var_ai_over.get(), "miri": miri, "max_colors": max_colors}
-        self.log(f"Mulai: {os.path.basename(src)} | Output: {self.out_root}", "head")
-        self.lbl_prog.configure(text="Membaca artboard dari file .ai...")
+                "overwrite": self.var_ai_over.get(), "miri": miri,
+                "max_colors": int(self.var_miri_colors.get())}
+        self.log(f"{os.path.basename(src)}, disimpan ke {self.out_root}")
         self.set_running(True)
-        jobs = max(1, min(8, int(self.var_jobs.get() or 1)))
-        self.t_start = time.time()
-        self.worker = threading.Thread(
-            target=self.run_ai, args=(ink, src, self.out_root, opts, jobs), daemon=True)
-        self.worker.start()
+        self.set_stage("Membaca artboard", os.path.basename(src))
+        self.launch(self.run_ai, ink, src, self.out_root, opts)
 
     def run_ai(self, ink, src, out_dir, opts, jobs):
-        tmp = tempfile.mkdtemp(prefix="svg2eps_ai_")
+        tmp = tempfile.mkdtemp(prefix="aktype_ai_")
         try:
             pages = split_ai(src, tmp)
             self.q.put(("total", len(pages)))
@@ -1708,23 +1641,28 @@ class App(BaseTk):
                     self.done += 1
                     tag = {"BERHASIL": "ok", "GAGAL": "err"}.get(status, "skip")
                     extra = ("" if status == "BERHASIL" and self.run_mode == "svg"
-                             else f" - {msg}")
+                             else f": {msg}")
                     self.log(f"[{status}] {rel}{extra}", tag)
-                    self.pbar.configure(value=self.done * 100 / self.total)
-                    self.lbl_prog.configure(
-                        text=f"{self.done}/{self.total} file  "
-                             f"({self.done * 100 // self.total}%)")
+                    self.paint_counts()
+                    self.level_target = self.done / self.total
+                    self.set_stage(f"{self.done * 100 // self.total}%",
+                                   f"{self.done} dari {self.total} file")
                 elif m[0] == "total":
                     self.total = m[1]
                     self.log(f"{self.total} artboard ditemukan.")
-                    self.lbl_prog.configure(text=f"0/{self.total} file  (0%)")
+                    self.set_stage("0%", f"0 dari {self.total} file")
                 elif m[0] == "failed":
                     self.log(m[1], "err")
-                    self.lbl_prog.configure(text="Gagal.")
                     self.set_running(False)
+                    self.set_mark()
+                    self.set_stage("Konversi gagal", "Penjelasannya ada di Hasil", ERR)
                     messagebox.showerror(APP_NAME, m[1])
                 elif m[0] == "note":
                     self.log(m[1], "skip")
+                elif m[0] == "ink":
+                    ver = re.search(r"\d+(\.\d+)+", m[1])
+                    if ver and self.inkscape_ok():
+                        self.lbl_ink.configure(text=f"Inkscape {ver.group(0)} siap")
                 elif m[0] == "update":
                     self.on_update_result(m[1], m[2], m[3])
                 elif m[0] == "done":
@@ -1733,50 +1671,50 @@ class App(BaseTk):
             pass
         self.after(100, self.poll_queue)
 
+    def tally(self):
+        n = {"ok": 0, "check": 0, "err": 0, "skip": 0}
+        for r in self.results:
+            n[{"BERHASIL": "ok", "GAGAL": "err", "RASTER": "check", "CEK": "check",
+               "PNG": "check"}.get(r[2], "skip")] += 1
+        return n
+
+    def paint_counts(self):
+        colors = {"ok": OK, "check": WARN, "err": ERR, "skip": INK}
+        for key, value in self.tally().items():
+            self.counts[key].configure(text=str(value),
+                                       text_color=colors[key] if value else MUTED)
+
     def finish(self):
-        ok = sum(1 for r in self.results if r[2] == "BERHASIL")
-        fail = sum(1 for r in self.results if r[2] == "GAGAL")
-        skip = sum(1 for r in self.results if r[2] in ("DILEWATI", "BATAL"))
-        raster = sum(1 for r in self.results if r[2] == "RASTER")
-        check = sum(1 for r in self.results if r[2] == "CEK")
-        png = sum(1 for r in self.results if r[2] == "PNG")
+        n = self.tally()
         dur = time.time() - self.t_start
-        self.log("-" * 60)
-        self.log(f"SELESAI dalam {dur:.1f} detik", "head")
-        self.log(f"  Berhasil : {ok}", "ok")
-        self.log(f"  Gagal    : {fail}", "err" if fail else None)
-        if raster:
-            self.log(f"  Berisi raster: {raster} (akan ditolak Vecteezy, lihat log di atas)", "err")
-        if check:
-            self.log(f"  Perlu dicek : {check} (SVG disederhanakan, bandingkan dengan PNG)", "skip")
-        if png:
-            self.log(f"  Jadi PNG : {png} (kirim sebagai elemen PNG)", "skip")
-        self.log(f"  Dilewati : {skip}", "skip" if skip else None)
-        self.lbl_prog.configure(
-            text=f"Selesai: {ok} berhasil, {fail} gagal, {skip} dilewati"
-                 + (f", {raster} berisi raster" if raster else "")
-                 + (f", {check} perlu dicek" if check else "")
-                 + (f", {png} jadi PNG" if png else ""))
+        for status, text in (
+                ("RASTER", "berisi raster dan akan ditolak Vecteezy."),
+                ("CEK", "disederhanakan. Bandingkan dengan versi PNG-nya."),
+                ("PNG", "hanya jadi PNG. Kirim sebagai elemen PNG.")):
+            count = sum(1 for r in self.results if r[2] == status)
+            if count:
+                self.log(f"{count} file {text}", "skip")
+        self.log(f"Selesai dalam {dur:.1f} detik.".replace(".", ",", 1), "head")
         self.set_running(False)
-        self.btn_open.configure(state="normal")
+        cancelled = self.stop_event.is_set()
+        self.level = self.level_target
+        self.set_mark(self.level)
+        rest = [f"{n[k]} {label}" for k, label in (
+            ("check", "perlu dicek"), ("err", "gagal"), ("skip", "dilewati")) if n[k]]
+        self.set_stage("Dibatalkan" if cancelled else f"{n['ok']} file berhasil",
+                       ", ".join(rest).capitalize() if rest else "Semua file selesai dikonversi")
+        self.btn_open.pack(side="left", padx=(8, 0))
         self.btn_csv.configure(state="normal")
         self.auto_report()
-        messagebox.showinfo(
-            APP_NAME,
-            f"Konversi selesai ({dur:.1f} detik)\n\nBerhasil : {ok}\nGagal    : {fail}\n"
-            f"Dilewati : {skip}\n"
-            + (f"Berisi raster : {raster} (cek log)\n" if raster else "")
-            + (f"Perlu dicek : {check} (cek log)\n" if check else "")
-            + (f"Jadi PNG : {png}\n" if png else "")
-            + f"\nHasil: {self.out_root}")
+        self.bell()
 
     def auto_report(self):
         try:
             os.makedirs(self.out_root, exist_ok=True)
             name = datetime.now().strftime("laporan_konversi_%Y%m%d_%H%M%S.csv")
             self.write_csv(os.path.join(self.out_root, name))
-            self.log(f"Laporan disimpan: {name}")
-        except Exception:
+            self.log(f"Laporan: {name}")
+        except Exception:  # noqa: BLE001
             pass
 
     def write_csv(self, path):
@@ -1796,16 +1734,27 @@ class App(BaseTk):
     def stop(self):
         self.stop_event.set()
         self.btn_stop.configure(state="disabled")
-        self.log("Membatalkan... menunggu proses yang sedang berjalan selesai.", "skip")
+        self.log("Membatalkan. Menunggu file yang sedang diproses.", "skip")
 
     def set_running(self, running):
-        self.btn_start.configure(state="disabled" if running else "normal")
-        self.btn_stop.configure(state="normal" if running else "disabled")
-        for b in self.btn_mode.values():
-            b.configure(state="disabled" if running else "normal")
+        self.running = running
+        state = "disabled" if running else "normal"
+        self.seg_mode.configure(state=state)
+        self.btn_pick_out.configure(state=state)
+        self.btn_auto_out.configure(state=state)
         if running:
-            self.btn_open.configure(state="disabled")
+            self.stage_hover = False
+            self.stage.configure(border_color=LINE)
+            self.btn_open.pack_forget()
+            self.btn_start.pack_forget()
+            self.btn_stop.configure(state="normal")
+            self.btn_stop.pack(side="left", fill="x", expand=True)
             self.btn_csv.configure(state="disabled")
+            self.show_view("Hasil")
+            self.animate_level()
+        else:
+            self.btn_stop.pack_forget()
+            self.btn_start.pack(side="left", fill="x", expand=True)
 
     def open_out(self):
         if os.path.isdir(self.out_root):
@@ -1815,7 +1764,7 @@ class App(BaseTk):
                 subprocess.Popen(["xdg-open", self.out_root])
 
     def on_close(self):
-        if self.worker and self.worker.is_alive():
+        if self.running:
             if not messagebox.askyesno(APP_NAME, "Konversi masih berjalan. Keluar?"):
                 return
             self.stop_event.set()
