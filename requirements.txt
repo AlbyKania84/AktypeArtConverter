@@ -1,4 +1,5 @@
 tkinterdnd2
 pypdf
+picosvg
 pillow
 pyinstaller

@@ -37,6 +37,14 @@ jobs:
           "Judul jendela: " + (Get-Process SVG2EPS-Converter | ForEach-Object MainWindowTitle)
           Get-Process SVG2EPS-Converter | Stop-Process -Force
 
+      - name: Uji konversi AI ke SVG dan mode MiriCanvas
+        shell: pwsh
+        run: |
+          choco install inkscape -y --no-progress
+          $p = Start-Process dist\SVG2EPS-Converter.exe -ArgumentList '--self-test','tests\contoh.ai','uji' -PassThru -Wait
+          Get-Content uji\hasil.txt -Encoding utf8
+          if ($p.ExitCode) { throw "Uji konversi gagal (kode $($p.ExitCode))" }
+
       - name: Build installer
         shell: pwsh
         run: |

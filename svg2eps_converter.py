@@ -39,6 +39,11 @@ try:  # pembaca file .ai (pip install pypdf)
 except Exception:  # noqa: BLE001
     HAS_PYPDF = False
 
+try:  # penyesuai SVG untuk MiriCanvas (pip install picosvg)
+    import miricanvas
+except Exception:  # noqa: BLE001
+    miricanvas = None
+
 
 def resource_path(name):
     """Lokasi file bawaan, baik saat dijalankan biasa maupun sebagai .exe PyInstaller."""
@@ -47,7 +52,7 @@ def resource_path(name):
 
 
 APP_NAME = "SVG to EPS Converter By Doni"
-APP_VERSION = "1.8"
+APP_VERSION = "1.9"
 INKSCAPE_URL = "https://inkscape.org/release/"
 # Pembaruan otomatis lewat GitHub Releases. Ganti USERNAME/NAMA-REPO dengan milik Anda,
 # contoh: "doniiskha/svg2eps-converter". Repositori harus PUBLIK.
@@ -110,6 +115,8 @@ Fitur utama
 • Mode Vecteezy: abaikan filter dan periksa objek raster pada EPS
 • AI ke SVG: satu file Illustrator berisi banyak artboard dipecah menjadi satu SVG per
   artboard, dengan opsi Fit to art
+• Mode MiriCanvas: SVG dibersihkan sesuai syarat MiriCanvas, dan yang tidak cocok
+  disimpan sebagai PNG
 
 Dibuat oleh : {AUTHOR}
 Kontak      : {CONTACT}""" + (f"\nSitus       : {WEBSITE}" if WEBSITE else "") + f"""
@@ -138,6 +145,15 @@ AI ke SVG (banyak artboard)
   disembunyikan tidak ikut diekspor.
 • Adobe Illustrator tidak perlu dibuka atau terpasang.
 
+Mode MiriCanvas (di tab AI → SVG)
+
+• Garis dan teks menjadi bidang, clipping mask dipotong, warna mirip disatukan, warna putih
+  murni dan #353840 diganti yang hampir sama, dan ukuran file dijaga di bawah 150 KB.
+• [CEK] di log: tampilan SVG berubah (gradasi menjadi warna polos atau warna dikurangi).
+  Versi PNG yang sama dengan desain asli ada di subfolder PNG; pilih salah satu.
+• [PNG] di log: berisi bitmap, efek, atau terlalu rumit, jadi hanya disimpan sebagai PNG.
+• Keputusan akhir tetap pada peninjau MiriCanvas.
+
 Catatan
 • Tombol "Mode gelap / Mode terang" di pojok kanan atas mengganti tema; pilihan tersimpan.
 • Mode Vecteezy: filter (blur/bayangan) tidak dirasterisasi dan setiap EPS diperiksa. File bertanda RASTER akan ditolak Vecteezy (penyebab lain: gambar bitmap, transparansi, mask); ubah di editor lalu ekspor ulang SVG.
@@ -150,10 +166,10 @@ LICENSE_TEXT = f"""Pemberitahuan pihak ketiga
 Konversi dilakukan oleh Inkscape (https://inkscape.org), perangkat lunak bebas \
 berlisensi GNU GPL. Inkscape tidak dibundel dalam aplikasi ini; pengguna memasangnya sendiri.
 
-Aplikasi ini dibangun dengan Python, Tkinter, tkinterdnd2, dan pypdf.
+Aplikasi ini dibangun dengan Python, Tkinter, tkinterdnd2, pypdf, lxml, dan picosvg.
 
 {APP_NAME} adalah karya independen dan tidak berafiliasi dengan, \
-disponsori, atau didukung oleh Inkscape, Adobe, Shutterstock, maupun pihak lain mana pun.
+disponsori, atau didukung oleh Inkscape, Adobe, Shutterstock, MiriCanvas, maupun pihak lain mana pun.
 Nama dan merek dagang milik pemiliknya masing-masing.
 
 Aplikasi ini disediakan "apa adanya" tanpa jaminan apa pun. Pengguna bertanggung jawab \
@@ -600,6 +616,76 @@ def convert_artboard(inkscape, pdf, dst, opts, stop_event):
             time.time() - t0)
 
 
+def ai_png_path(dst):
+    """hasil/nama-01.svg -> hasil/PNG/nama-01.png"""
+    folder, name = os.path.split(dst)
+    return os.path.join(folder, "PNG", os.path.splitext(name)[0] + ".png")
+
+
+def export_miri_png(inkscape, svg, dst, size):
+    """PNG transparan sesuai batas ukuran MiriCanvas. Return catatan (kosong bila sesuai)."""
+    scale, fits = miricanvas.png_scale(*size)
+    side = ("--export-width", size[0]) if size[0] >= size[1] else ("--export-height", size[1])
+    src = os.path.splitext(svg)[0] + "_png.svg"
+    tmp = os.path.splitext(svg)[0] + ".png"
+    with open(svg, encoding="utf-8", errors="surrogateescape") as f:
+        text = miricanvas.replace_forbidden_colors(f.read())
+    with open(src, "w", encoding="utf-8", errors="surrogateescape") as f:
+        f.write(text)
+    res = subprocess.run(
+        [inkscape, src, "--export-type=png", "--export-area-page",
+         "--export-background-opacity=0", f"{side[0]}={round(side[1] * scale)}",
+         f"--export-filename={tmp}"],
+        capture_output=True, text=True, errors="replace",
+        timeout=TIMEOUT_PER_FILE, creationflags=NO_WINDOW)
+    if res.returncode != 0 or not os.path.isfile(tmp):
+        raise RuntimeError("PNG gagal dibuat: " + (res.stderr or "").strip()[-200:])
+    miricanvas.set_png_dpi(tmp)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copyfile(tmp, dst)
+    return "" if fits else " (terlalu pipih: sisi pendek PNG di bawah 700 px)"
+
+
+def convert_artboard_miri(inkscape, pdf, dst, opts, stop_event):
+    """Seperti convert_artboard, tetapi hasilnya disesuaikan dengan syarat MiriCanvas.
+    Return (status, pesan, durasi, file_hasil)."""
+    t0 = time.time()
+    png = ai_png_path(dst)
+    if not opts["overwrite"] and (os.path.exists(dst) or os.path.exists(png)):
+        return "DILEWATI", "File hasil sudah ada", 0.0, dst
+    raw = os.path.splitext(pdf)[0] + "_raw.svg"
+    status, msg, _ = convert_artboard(
+        inkscape, pdf, raw, dict(opts, overwrite=True, fit=True, text_to_path=True), stop_event)
+    if status != "BERHASIL":
+        return status, msg, time.time() - t0, dst
+    try:
+        with open(raw, "rb") as f:
+            tag = _ROOT_RE.search(f.read().decode("utf-8", errors="ignore")).group(0)
+        size = _length_px(_attr(tag, "width")), _length_px(_attr(tag, "height"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        try:
+            rep = miricanvas.make_svg(raw, dst, opts["max_colors"])
+        except miricanvas.NotSuitable as e:
+            note = export_miri_png(inkscape, raw, png, size)
+            return ("PNG", f"Tidak cocok jadi SVG: {e}. Disimpan sebagai PNG{note}",
+                    time.time() - t0, png)
+        info = f"{rep['after']} warna, {rep['kb']:.0f} KB"
+        if not rep["changed"]:
+            return "BERHASIL", f"OK - {info}", time.time() - t0, dst
+        why = []
+        if rep["gradients"]:
+            why.append("gradasi menjadi warna polos")
+        if rep["before"] > rep["after"]:
+            why.append(f"{rep['before']} warna menjadi {rep['after']}")
+        note = export_miri_png(inkscape, raw, png, size)
+        return ("CEK", f"{', '.join(why)} ({info}). Versi asli ada di folder PNG{note}",
+                time.time() - t0, dst)
+    except subprocess.TimeoutExpired:
+        return "GAGAL", f"Timeout > {TIMEOUT_PER_FILE} detik", time.time() - t0, dst
+    except Exception as e:  # noqa: BLE001
+        return "GAGAL", str(e), time.time() - t0, dst
+
+
 # ------------------------------------------------------------ Pembaruan (GitHub)
 def update_enabled():
     return "/" in GITHUB_REPO and not GITHUB_REPO.upper().startswith("USERNAME")
@@ -727,6 +813,8 @@ class App(BaseTk):
         self.var_ai_fit = tk.BooleanVar(value=s.get("ai_fit", True))
         self.var_ai_text = tk.BooleanVar(value=s.get("ai_text_to_path", True))
         self.var_ai_over = tk.BooleanVar(value=s.get("ai_overwrite", True))
+        self.var_miri = tk.BooleanVar(value=s.get("miri", False))
+        self.var_miri_colors = tk.StringVar(value=str(s.get("miri_colors", 5)))
 
         self.setup_fonts()
         self.build_ui()
@@ -757,6 +845,7 @@ class App(BaseTk):
             "mode": self.mode, "ai_input": self.var_ai_in.get(),
             "ai_output": self.var_ai_out.get(), "ai_fit": self.var_ai_fit.get(),
             "ai_text_to_path": self.var_ai_text.get(), "ai_overwrite": self.var_ai_over.get(),
+            "miri": self.var_miri.get(), "miri_colors": self.var_miri_colors.get(),
         }
         try:
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
@@ -1113,18 +1202,30 @@ class App(BaseTk):
             row=5, column=0, columnspan=3, sticky="w", **pad)
 
         a = self.opt_ai = ttk.Frame(opt_body, style="Card.TFrame")
-        ttk.Checkbutton(a, text="Fit to art: ukuran SVG mengikuti gambar, bukan artboard",
-                        variable=self.var_ai_fit, style=cb).grid(
-            row=0, column=0, columnspan=3, sticky="w", **pad)
-        ttk.Checkbutton(a, text="Teks jadi kurva (text to path)", variable=self.var_ai_text,
-                        style=cb).grid(row=1, column=0, sticky="w", **pad)
-        ttk.Checkbutton(a, text="Timpa SVG yang sudah ada", variable=self.var_ai_over,
+        self.chk_fit = ttk.Checkbutton(
+            a, text="Fit to art: ukuran SVG mengikuti gambar, bukan artboard",
+            variable=self.var_ai_fit, style=cb)
+        self.chk_fit.grid(row=0, column=0, columnspan=3, sticky="w", **pad)
+        self.chk_ai_text = ttk.Checkbutton(
+            a, text="Teks jadi kurva (text to path)", variable=self.var_ai_text, style=cb)
+        self.chk_ai_text.grid(row=1, column=0, sticky="w", **pad)
+        ttk.Checkbutton(a, text="Timpa hasil yang sudah ada", variable=self.var_ai_over,
                         style=cb).grid(row=1, column=1, sticky="w", padx=(24, 6), pady=4)
         pa = ttk.Frame(a, style="Card.TFrame")
         pa.grid(row=1, column=2, sticky="w", padx=(24, 6), pady=4)
         ttk.Label(pa, text="Proses paralel", style="Card.TLabel").pack(side="left")
         ttk.Spinbox(pa, from_=1, to=8, textvariable=self.var_jobs, width=4).pack(
             side="left", padx=(8, 0))
+        ttk.Separator(a).grid(row=2, column=0, columnspan=3, sticky="ew", pady=8)
+        ttk.Checkbutton(a, text="Mode MiriCanvas: bersihkan SVG, buat PNG bila tidak cocok",
+                        variable=self.var_miri, command=self.on_miri, style=cb).grid(
+            row=3, column=0, columnspan=2, sticky="w", **pad)
+        pm = ttk.Frame(a, style="Card.TFrame")
+        pm.grid(row=3, column=2, sticky="w", padx=(24, 6), pady=4)
+        ttk.Label(pm, text="Maks. warna", style="Card.TLabel").pack(side="left")
+        self.spn_miri = ttk.Spinbox(pm, from_=1, to=30, textvariable=self.var_miri_colors,
+                                    width=4)
+        self.spn_miri.pack(side="left", padx=(8, 0))
 
         # ===== tombol utama
         btns = ttk.Frame(self)
@@ -1189,14 +1290,25 @@ class App(BaseTk):
             else f"Klik untuk memilih {pick}\n(drag & drop tidak aktif: pip install tkinterdnd2)")
         self.lbl_in.configure(text="File AI" if ai else "Folder SVG")
         self.lbl_out.configure(text="Folder SVG" if ai else "Folder EPS")
-        self.lbl_out_hint.configure(
-            text='Kosongkan = otomatis dibuat subfolder "SVG" di samping file .ai' if ai
-            else 'Kosongkan = otomatis dibuat subfolder "EPS" di folder SVG')
+        self.on_miri()
         self.ent_in.configure(textvariable=self.var_ai_in if ai else self.var_in)
         self.ent_out.configure(textvariable=self.var_ai_out if ai else self.var_out)
         (self.opt_svg if ai else self.opt_ai).pack_forget()
         (self.opt_ai if ai else self.opt_svg).pack(fill="x")
         self.btn_start.configure(text="▶  UBAH KE SVG" if ai else "▶  KONVERSI SEKARANG")
+
+    def on_miri(self):
+        """Mode MiriCanvas selalu memakai Fit to art dan teks jadi kurva."""
+        miri = self.var_miri.get()
+        for w in (self.chk_fit, self.chk_ai_text):
+            w.configure(state="disabled" if miri else "normal")
+        self.spn_miri.configure(state="normal" if miri else "disabled")
+        if self.mode == "ai":
+            sub, where = "MiriCanvas" if miri else "SVG", "di samping file .ai"
+        else:
+            sub, where = "EPS", "di folder SVG"
+        self.lbl_out_hint.configure(
+            text=f'Kosongkan = otomatis dibuat subfolder "{sub}" {where}')
 
     # ---------- helpers
     def log(self, text, tag=None):
@@ -1519,11 +1631,20 @@ class App(BaseTk):
         self.txt.configure(state="disabled")
 
     def start_ai(self, ink, src):
+        miri = self.var_miri.get()
+        if miri and miricanvas is None:
+            messagebox.showerror(APP_NAME, "Modul picosvg belum terpasang (pip install picosvg).")
+            return
+        try:
+            max_colors = max(1, int(self.var_miri_colors.get()))
+        except ValueError:
+            max_colors = 5
+        self.var_miri_colors.set(str(max_colors))
         self.out_root = self.var_ai_out.get().strip() or os.path.join(
-            os.path.dirname(os.path.abspath(src)), "SVG")
+            os.path.dirname(os.path.abspath(src)), "MiriCanvas" if miri else "SVG")
         self.reset_run(0)
         opts = {"fit": self.var_ai_fit.get(), "text_to_path": self.var_ai_text.get(),
-                "overwrite": self.var_ai_over.get()}
+                "overwrite": self.var_ai_over.get(), "miri": miri, "max_colors": max_colors}
         self.log(f"Mulai: {os.path.basename(src)} | Output: {self.out_root}", "head")
         self.lbl_prog.configure(text="Membaca artboard dari file .ai...")
         self.set_running(True)
@@ -1545,7 +1666,11 @@ class App(BaseTk):
 
             def task(job):
                 pdf, dst = job
-                status, msg, dt = convert_artboard(ink, pdf, dst, opts, self.stop_event)
+                if opts["miri"]:
+                    status, msg, dt, dst = convert_artboard_miri(
+                        ink, pdf, dst, opts, self.stop_event)
+                else:
+                    status, msg, dt = convert_artboard(ink, pdf, dst, opts, self.stop_event)
                 self.q.put(("item", os.path.basename(dst), dst, status, msg, dt))
 
             with ThreadPoolExecutor(max_workers=jobs) as ex:
@@ -1613,6 +1738,8 @@ class App(BaseTk):
         fail = sum(1 for r in self.results if r[2] == "GAGAL")
         skip = sum(1 for r in self.results if r[2] in ("DILEWATI", "BATAL"))
         raster = sum(1 for r in self.results if r[2] == "RASTER")
+        check = sum(1 for r in self.results if r[2] == "CEK")
+        png = sum(1 for r in self.results if r[2] == "PNG")
         dur = time.time() - self.t_start
         self.log("-" * 60)
         self.log(f"SELESAI dalam {dur:.1f} detik", "head")
@@ -1620,10 +1747,16 @@ class App(BaseTk):
         self.log(f"  Gagal    : {fail}", "err" if fail else None)
         if raster:
             self.log(f"  Berisi raster: {raster} (akan ditolak Vecteezy, lihat log di atas)", "err")
+        if check:
+            self.log(f"  Perlu dicek : {check} (SVG disederhanakan, bandingkan dengan PNG)", "skip")
+        if png:
+            self.log(f"  Jadi PNG : {png} (kirim sebagai elemen PNG)", "skip")
         self.log(f"  Dilewati : {skip}", "skip" if skip else None)
         self.lbl_prog.configure(
             text=f"Selesai: {ok} berhasil, {fail} gagal, {skip} dilewati"
-                 + (f", {raster} berisi raster" if raster else ""))
+                 + (f", {raster} berisi raster" if raster else "")
+                 + (f", {check} perlu dicek" if check else "")
+                 + (f", {png} jadi PNG" if png else ""))
         self.set_running(False)
         self.btn_open.configure(state="normal")
         self.btn_csv.configure(state="normal")
@@ -1633,6 +1766,8 @@ class App(BaseTk):
             f"Konversi selesai ({dur:.1f} detik)\n\nBerhasil : {ok}\nGagal    : {fail}\n"
             f"Dilewati : {skip}\n"
             + (f"Berisi raster : {raster} (cek log)\n" if raster else "")
+            + (f"Perlu dicek : {check} (cek log)\n" if check else "")
+            + (f"Jadi PNG : {png}\n" if png else "")
             + f"\nHasil: {self.out_root}")
 
     def auto_report(self):
@@ -1688,5 +1823,24 @@ class App(BaseTk):
         self.destroy()
 
 
+def self_test(src, out_dir):
+    """Uji tanpa jendela, dipakai saat build: ubah satu .ai dengan mode biasa dan MiriCanvas."""
+    ink, tmp, lines, stop = find_inkscape(), tempfile.mkdtemp(), [], threading.Event()
+    opts = {"fit": True, "text_to_path": True, "overwrite": True, "max_colors": 5,
+            "font_strategy": inkscape_supports(ink, AI_FONT_FLAG)}
+    pages = split_ai(src, tmp)
+    for sub, func in (("SVG", convert_artboard), ("MiriCanvas", convert_artboard_miri)):
+        for pdf, dst in zip(pages, ai_output_paths(src, os.path.join(out_dir, sub), len(pages))):
+            status, msg = func(ink, pdf, dst, opts, stop)[:2]
+            lines.append(f"{sub}\t{os.path.basename(dst)}\t{status}\t{msg}")
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "hasil.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    return 1 if any("\tGAGAL\t" in line for line in lines) else 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--self-test":
+        sys.exit(self_test(sys.argv[2], sys.argv[3]))
     App().mainloop()

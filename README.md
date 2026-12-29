@@ -24,6 +24,7 @@ Tidak perlu lagi membuka dan mengekspor file satu per satu. Pilih folder, klik *
 
 - 📁 **Konversi satu folder sekaligus**: semua SVG dalam folder diproses otomatis.
 - 🎯 **AI ke SVG (banyak artboard)**: satu file Adobe Illustrator dipecah menjadi satu SVG per artboard, dengan opsi **Fit to art**.
+- 🧩 **Mode MiriCanvas**: SVG dibersihkan sesuai syarat MiriCanvas (tanpa stroke, clipping mask, dan gradasi); yang tidak cocok disimpan sebagai PNG.
 - 🖱️ **Satu klik**: antarmuka sederhana, tidak perlu pengaturan rumit.
 - 🧲 **Drag & drop**: seret folder atau file langsung ke jendela aplikasi.
 - 📊 **Progress bar real-time** dan **laporan hasil** (berhasil / gagal) setelah proses selesai.

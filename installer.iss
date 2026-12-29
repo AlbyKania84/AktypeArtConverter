@@ -1,7 +1,7 @@
 ; Inno Setup script - jalankan setelah build_exe.bat selesai
 [Setup]
 AppName=SVG to EPS Converter By Doni
-AppVersion=1.8
+AppVersion=1.9
 AppPublisher=DONIISKHA APPS
 DefaultDirName={autopf}\SVG2EPS Converter
 DefaultGroupName=SVG2EPS Converter

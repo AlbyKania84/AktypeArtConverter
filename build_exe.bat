@@ -23,7 +23,7 @@ if not defined PY (
 if not defined PY goto nopython
 echo Python yang dipakai: %PY%
 
-%PY% -m pip install --upgrade pip pyinstaller tkinterdnd2 pillow pypdf
+%PY% -m pip install --upgrade pip pyinstaller tkinterdnd2 pillow pypdf picosvg
 if errorlevel 1 goto err
 
 if not exist icon.png (
