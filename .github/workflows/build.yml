@@ -1,7 +1,7 @@
 # Membuat SVG2EPS-Converter.exe dan installer di Windows.
 # Berjalan otomatis saat kode di main berubah, atau manual lewat tab Actions.
-# Push tag versi (contoh: v1.9) juga menerbitkan Release berisi installer; catatan rilis
-# diambil dari pesan tag.
+# Untuk merilis: naikkan APP_VERSION, lalu buat Release baru di GitHub dengan tag yang sama
+# (contoh: v1.9). Installer dibuat dan dilampirkan ke Release itu secara otomatis.
 name: Build Windows
 
 on:
@@ -60,6 +60,13 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $app = (Select-String svg2eps_converter.py -Pattern '^APP_VERSION = "(.+)"').Matches[0].Groups[1].Value
           if ($tag -ne "v$app") { throw "Tag $tag tidak sama dengan APP_VERSION $app" }
-          git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
-          gh release create $tag installer_output\SVG2EPS-Converter-Setup.exe --verify-tag --latest --title "SVG to EPS Converter $tag" --notes-from-tag
-          if ($LASTEXITCODE) { throw "Release gagal dibuat" }
+          $setup = "installer_output\SVG2EPS-Converter-Setup.exe"
+          $ada = gh release list --limit 100 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE) { throw "Daftar Release tidak terbaca" }
+          if ($ada -contains $tag) {
+            gh release upload $tag $setup --clobber
+          } else {
+            git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
+            gh release create $tag $setup --verify-tag --latest --title "SVG to EPS Converter $tag" --notes-from-tag
+          }
+          if ($LASTEXITCODE) { throw "Release gagal diterbitkan" }
