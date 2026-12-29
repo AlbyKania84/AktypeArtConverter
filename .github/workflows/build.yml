@@ -1,15 +1,18 @@
 # Membuat SVG2EPS-Converter.exe dan installer di Windows.
 # Berjalan otomatis saat kode di main berubah, atau manual lewat tab Actions.
+# Push tag versi (contoh: v1.9) juga menerbitkan Release berisi installer; catatan rilis
+# diambil dari pesan tag.
 name: Build Windows
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths-ignore: ["README.md"]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -47,3 +50,16 @@ jobs:
           name: SVG2EPS-Converter-Setup
           path: installer_output/*.exe
           if-no-files-found: error
+
+      - name: Terbitkan Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $app = (Select-String svg2eps_converter.py -Pattern '^APP_VERSION = "(.+)"').Matches[0].Groups[1].Value
+          if ($tag -ne "v$app") { throw "Tag $tag tidak sama dengan APP_VERSION $app" }
+          git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
+          gh release create $tag installer_output\SVG2EPS-Converter-Setup.exe --verify-tag --latest --title "SVG to EPS Converter $tag" --notes-from-tag
+          if ($LASTEXITCODE) { throw "Release gagal dibuat" }

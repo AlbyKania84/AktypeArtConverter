@@ -52,7 +52,7 @@ INKSCAPE_URL = "https://inkscape.org/release/"
 # Pembaruan otomatis lewat GitHub Releases. Ganti USERNAME/NAMA-REPO dengan milik Anda,
 # contoh: "doniiskha/svg2eps-converter". Repositori harus PUBLIK.
 # Selama masih berawalan USERNAME, pengecekan pembaruan dimatikan.
-GITHUB_REPO = "USERNAME/svg2eps-converter"
+GITHUB_REPO = "AlbyKania84/SVG2EPSByDoni"
 
 # ======== UBAH BAGIAN INI SESUAI IDENTITAS ANDA ========
 AUTHOR = "DONI ISKHA APPS"
