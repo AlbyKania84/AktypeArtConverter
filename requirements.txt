@@ -1,3 +1,4 @@
 tkinterdnd2
+pypdf
 pillow
 pyinstaller

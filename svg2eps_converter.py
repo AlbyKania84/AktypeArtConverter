@@ -11,10 +11,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
 import uuid
+import xml.etree.ElementTree as ET
 import tkinter as tk
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +32,13 @@ except Exception:  # noqa: BLE001
     BaseTk = tk.Tk
     HAS_DND = False
 
+try:  # pembaca file .ai (pip install pypdf)
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import NameObject, RectangleObject
+    HAS_PYPDF = True
+except Exception:  # noqa: BLE001
+    HAS_PYPDF = False
+
 
 def resource_path(name):
     """Lokasi file bawaan, baik saat dijalankan biasa maupun sebagai .exe PyInstaller."""
@@ -38,7 +47,7 @@ def resource_path(name):
 
 
 APP_NAME = "SVG to EPS Converter By Doni"
-APP_VERSION = "1.7"
+APP_VERSION = "1.8"
 INKSCAPE_URL = "https://inkscape.org/release/"
 # Pembaruan otomatis lewat GitHub Releases. Ganti USERNAME/NAMA-REPO dengan milik Anda,
 # contoh: "doniiskha/svg2eps-converter". Repositori harus PUBLIK.
@@ -99,6 +108,8 @@ Fitur utama
 • Tampilan modern dengan mode terang dan mode gelap
 • Pemberitahuan pembaruan otomatis (lewat GitHub)
 • Mode Vecteezy: abaikan filter dan periksa objek raster pada EPS
+• AI ke SVG: satu file Illustrator berisi banyak artboard dipecah menjadi satu SVG per
+  artboard, dengan opsi Fit to art
 
 Dibuat oleh : {AUTHOR}
 Kontak      : {CONTACT}""" + (f"\nSitus       : {WEBSITE}" if WEBSITE else "") + f"""
@@ -115,6 +126,18 @@ HELP_TEXT = """Cara memakai
 5. Setelah selesai, klik "Buka folder hasil". Laporan CSV tersimpan otomatis
    di folder hasil.
 
+AI ke SVG (banyak artboard)
+
+1. Klik tab "AI → SVG" di bagian atas, atau langsung tarik file .ai ke jendela aplikasi.
+2. Biarkan "Fit to art" aktif agar ukuran tiap SVG mengikuti gambarnya. Matikan jika
+   ukuran SVG harus sama dengan artboard.
+3. Klik UBAH KE SVG. Hasilnya nama-file-01.svg, nama-file-02.svg, dan seterusnya, sesuai
+   urutan artboard. Artboard kosong dilewati.
+• File .ai harus disimpan dengan opsi "Create PDF Compatible File" (bawaan Illustrator).
+• Disarankan Inkscape 1.3 ke atas: bentuk huruf diambil dari file .ai dan layer yang
+  disembunyikan tidak ikut diekspor.
+• Adobe Illustrator tidak perlu dibuka atau terpasang.
+
 Catatan
 • Tombol "Mode gelap / Mode terang" di pojok kanan atas mengganti tema; pilihan tersimpan.
 • Mode Vecteezy: filter (blur/bayangan) tidak dirasterisasi dan setiap EPS diperiksa. File bertanda RASTER akan ditolak Vecteezy (penyebab lain: gambar bitmap, transparansi, mask); ubah di editor lalu ekspor ulang SVG.
@@ -127,10 +150,10 @@ LICENSE_TEXT = f"""Pemberitahuan pihak ketiga
 Konversi dilakukan oleh Inkscape (https://inkscape.org), perangkat lunak bebas \
 berlisensi GNU GPL. Inkscape tidak dibundel dalam aplikasi ini; pengguna memasangnya sendiri.
 
-Aplikasi ini dibangun dengan Python, Tkinter, dan tkinterdnd2.
+Aplikasi ini dibangun dengan Python, Tkinter, tkinterdnd2, dan pypdf.
 
 {APP_NAME} adalah karya independen dan tidak berafiliasi dengan, \
-disponsori, atau didukung oleh Inkscape, Shutterstock, maupun pihak lain mana pun.
+disponsori, atau didukung oleh Inkscape, Adobe, Shutterstock, maupun pihak lain mana pun.
 Nama dan merek dagang milik pemiliknya masing-masing.
 
 Aplikasi ini disediakan "apa adanya" tanpa jaminan apa pun. Pengguna bertanggung jawab \
@@ -436,6 +459,146 @@ def convert_one(inkscape, src, dst, opts, stop_event):
     return status, msg, dt
 
 
+# ------------------------------------------------------------ AI -> SVG (banyak artboard)
+AI_FONT_FLAG = "--pdf-font-strategy"  # ada sejak Inkscape 1.3
+_SVG_SHAPES = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+               "text", "image", "use"}
+_SVG_NOT_DRAWN = {"defs", "clipPath", "mask", "symbol", "pattern", "marker", "metadata"}
+
+
+class AiError(Exception):
+    """File .ai tidak bisa dibaca; pesannya ditampilkan ke pengguna."""
+
+
+def split_ai(src, out_dir):
+    """Pecah .ai menjadi satu PDF per artboard di out_dir. Return daftar path sesuai urutan.
+
+    File .ai yang "PDF compatible" adalah PDF dengan satu halaman per artboard. Dipecah lebih
+    dulu karena opsi pilih halaman di Inkscape berbeda antara versi 1.0-1.2 dan 1.3+."""
+    if not HAS_PYPDF:
+        raise AiError("Modul pypdf belum terpasang (pip install pypdf).")
+    not_pdf = AiError('File .ai ini tidak menyimpan data PDF. Buka di Illustrator, pilih Save As, '
+                      'lalu centang "Create PDF Compatible File".')
+    try:
+        with open(src, "rb") as f:
+            if b"%PDF-" not in f.read(1024):
+                raise not_pdf
+        reader = PdfReader(src)
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise AiError("File .ai ini dikunci kata sandi.")
+        if not len(reader.pages):
+            raise AiError("File .ai ini tidak berisi artboard.")
+        # tanpa data PDF, Illustrator menulis satu halaman berisi teks pemberitahuan ini
+        if len(reader.pages) == 1:
+            try:
+                text = " ".join((reader.pages[0].extract_text() or "").split()).lower()
+            except Exception:  # noqa: BLE001 - teks tidak terbaca bukan masalah
+                text = ""
+            if "saved without pdf content" in text:
+                raise not_pdf
+
+        layers = reader.trailer["/Root"].get("/OCProperties")
+        paths = []
+        for i, page in enumerate(reader.pages, 1):
+            for key in ("/PieceInfo", "/Thumb", "/Metadata"):  # data internal, sangat besar
+                if key in page:
+                    del page[key]
+            artboard = RectangleObject([float(v) for v in page.trimbox])
+            writer = PdfWriter()
+            new = writer.add_page(page)
+            new.mediabox = new.cropbox = new.bleedbox = new.trimbox = new.artbox = artboard
+            if layers is not None:  # status layer tersembunyi
+                writer._root_object[NameObject("/OCProperties")] = layers.clone(writer)
+            path = os.path.join(out_dir, f"{i}.pdf")
+            writer.write(path)
+            paths.append(path)
+        return paths
+    except AiError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise AiError(f"File .ai tidak bisa dibaca: {e}") from e
+
+
+def ai_output_paths(src, out_dir, count):
+    """nama-01.svg, nama-02.svg, ... (seperti Illustrator)."""
+    stem = os.path.splitext(os.path.basename(src))[0]
+    width = max(2, len(str(count)))
+    return [os.path.join(out_dir, f"{stem}-{i:0{width}d}.svg") for i in range(1, count + 1)]
+
+
+def svg_is_empty(path):
+    """True bila SVG tidak menggambar apa pun (artboard kosong)."""
+    def drawn(node):
+        for child in node:
+            name = str(child.tag).rsplit("}", 1)[-1]
+            hidden = re.search(r"display\s*:\s*none", child.get("style", ""))
+            if name in _SVG_NOT_DRAWN or hidden or child.get("display") == "none":
+                continue
+            if name in _SVG_SHAPES or drawn(child):
+                return True
+        return False
+    try:
+        return not drawn(ET.parse(path).getroot())
+    except (OSError, ET.ParseError):
+        return False
+
+
+def svg_to_illustrator_units(path):
+    """Inkscape menulis 1 pt = 1,333 px, Illustrator 1 pt = 1 px. Samakan dengan Illustrator:
+    artboard 500 px menjadi SVG 500 px. Return (lebar, tinggi) atau None."""
+    with open(path, "rb") as f:
+        text = f.read().decode("utf-8", errors="surrogateescape")
+    m = _ROOT_RE.search(text)
+    if not m:
+        return None
+    tag = m.group(0)
+    w, h = _length_px(_attr(tag, "width")), _length_px(_attr(tag, "height"))
+    if not w or not h or not _attr(tag, "viewBox"):
+        return None
+    w, h = w * 0.75, h * 0.75
+    for name, val in (("width", w), ("height", h)):
+        num = f"{val:.3f}".rstrip("0").rstrip(".")
+        tag = re.sub(r"(\s)" + name + r"\s*=\s*(\"[^\"]*\"|'[^']*')",
+                     rf'\g<1>{name}="{num}"', tag, count=1)
+    with open(path, "wb") as f:
+        f.write((text[:m.start()] + tag + text[m.end():]).encode(
+            "utf-8", errors="surrogateescape"))
+    return w, h
+
+
+def convert_artboard(inkscape, pdf, dst, opts, stop_event):
+    """Satu artboard (PDF satu halaman) -> SVG. Return (status, pesan, durasi)."""
+    t0 = time.time()
+    if stop_event.is_set():
+        return "BATAL", "Dibatalkan pengguna", 0.0
+    if os.path.exists(dst) and not opts["overwrite"]:
+        return "DILEWATI", "File SVG sudah ada", 0.0
+    tmp = os.path.splitext(pdf)[0] + ".svg"
+    cmd = [inkscape, pdf, "--export-type=svg", "--export-plain-svg",
+           "--export-area-drawing" if opts["fit"] else "--export-area-page",
+           f"--export-filename={tmp}"]
+    if opts["text_to_path"]:
+        cmd.append("--export-text-to-path")
+        if opts.get("font_strategy"):
+            cmd.append(AI_FONT_FLAG + "=draw-all")  # bentuk huruf dari font di dalam .ai
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, errors="replace",
+                             timeout=TIMEOUT_PER_FILE, creationflags=NO_WINDOW)
+        if res.returncode != 0 or not os.path.isfile(tmp) or not os.path.getsize(tmp):
+            err = (res.stderr or res.stdout or "").strip().splitlines()
+            return "GAGAL", (err[-1] if err else "Output kosong"), time.time() - t0
+        if svg_is_empty(tmp):
+            return "DILEWATI", "Artboard kosong", time.time() - t0
+        size = svg_to_illustrator_units(tmp)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(tmp, dst)
+    except subprocess.TimeoutExpired:
+        return "GAGAL", f"Timeout > {TIMEOUT_PER_FILE} detik", time.time() - t0
+    except Exception as e:  # noqa: BLE001
+        return "GAGAL", str(e), time.time() - t0
+    return ("BERHASIL", f"OK - {size[0]:.0f} x {size[1]:.0f} px" if size else "OK",
+            time.time() - t0)
+
 
 # ------------------------------------------------------------ Pembaruan (GitHub)
 def update_enabled():
@@ -520,7 +683,7 @@ class App(BaseTk):
             self.iconbitmap(resource_path("icon.ico"))
         except Exception:  # noqa: BLE001
             pass
-        self.geometry("880x820")
+        self.geometry(f"880x{max(660, min(920, self.winfo_screenheight() - 90))}")
         self.minsize(780, 660)
 
         self.q = queue.Queue()
@@ -556,6 +719,15 @@ class App(BaseTk):
         self.var_crop = tk.BooleanVar(value=s.get("area_drawing", True))
         self.var_vecteezy = tk.BooleanVar(value=s.get("vecteezy", True))
 
+        # mode AI -> SVG
+        self.mode = "ai" if s.get("mode") == "ai" else "svg"
+        self.run_mode = self.mode
+        self.var_ai_in = tk.StringVar(value=s.get("ai_input", ""))
+        self.var_ai_out = tk.StringVar(value=s.get("ai_output", ""))
+        self.var_ai_fit = tk.BooleanVar(value=s.get("ai_fit", True))
+        self.var_ai_text = tk.BooleanVar(value=s.get("ai_text_to_path", True))
+        self.var_ai_over = tk.BooleanVar(value=s.get("ai_overwrite", True))
+
         self.setup_fonts()
         self.build_ui()
         self.setup_dnd()
@@ -582,6 +754,9 @@ class App(BaseTk):
             "stock": self.var_stock.get(), "target_mp": self.var_target.get(),
             "area_drawing": self.var_crop.get(), "theme": self.theme_name,
             "skip_version": self.skip_version, "vecteezy": self.var_vecteezy.get(),
+            "mode": self.mode, "ai_input": self.var_ai_in.get(),
+            "ai_output": self.var_ai_out.get(), "ai_fit": self.var_ai_fit.get(),
+            "ai_text_to_path": self.var_ai_text.get(), "ai_overwrite": self.var_ai_over.get(),
         }
         try:
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
@@ -669,6 +844,8 @@ class App(BaseTk):
                foreground=[("disabled", p["accent_dis_fg"])],
                bordercolor=[("disabled", p["accent_dis"]), ("pressed", p["accent_press"]),
                             ("active", p["accent_hover"])])
+        st.configure("Mode.Accent.TButton", font=("Segoe UI", 10, "bold"), padding=(12, 7))
+        st.configure("Mode.TButton", font=("Segoe UI", 10, "bold"), padding=(12, 7))
         st.configure("Update.Accent.TButton", font=("Segoe UI", 10, "bold"), padding=(12, 5))
         st.configure("TMenubutton", background=card2, foreground=p["text"],
                      bordercolor=p["border_strong"], arrowcolor=p["text"],
@@ -808,7 +985,7 @@ class App(BaseTk):
         titles = ttk.Frame(header)
         titles.pack(side="left")
         ttk.Label(titles, text=APP_NAME, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(titles, text=f"Versi {APP_VERSION}  ·  Konversi massal SVG ke EPS",
+        ttk.Label(titles, text=f"Versi {APP_VERSION}  ·  SVG ke EPS dan AI ke SVG",
                   style="Muted.TLabel").pack(anchor="w")
         right = ttk.Frame(header)
         right.pack(side="right")
@@ -842,13 +1019,21 @@ class App(BaseTk):
         ttk.Button(bin_, text="⬇ Perbarui", style="Update.Accent.TButton",
                    command=self.do_update).pack(side="right", padx=(0, 6))
 
+        # ===== pilihan mode
+        self.modebar = ttk.Frame(self)
+        self.modebar.pack(fill="x", padx=side, pady=(2, 6))
+        self.modebar.columnconfigure((0, 1), weight=1, uniform="mode")
+        self.btn_mode = {}
+        for col, (key, label) in enumerate((("svg", "SVG → EPS"),
+                                            ("ai", "AI → SVG (banyak artboard)"))):
+            b = ttk.Button(self.modebar, text=label, command=lambda k=key: self.set_mode(k))
+            b.grid(row=0, column=col, sticky="ew", padx=(0, 4) if col == 0 else (4, 0))
+            self.btn_mode[key] = b
+
         # ===== zona drag & drop
-        drop_text = ("⬇  Tarik & letakkan FOLDER SVG di sini\natau klik untuk memilih folder"
-                     if HAS_DND else
-                     "Klik untuk memilih folder SVG\n(drag & drop tidak aktif: pip install tkinterdnd2)")
         self.drop_zone = tk.Label(
-            self, text=drop_text, font=("Segoe UI", 11, "bold"), justify="center",
-            cursor="hand2", pady=14, bd=0, highlightthickness=2)
+            self, font=("Segoe UI", 11, "bold"), justify="center",
+            cursor="hand2", pady=8, bd=0, highlightthickness=2)
         self.drop_zone.pack(fill="x", padx=side, pady=(4, 8))
         self.drop_zone.bind("<Button-1>", lambda e: self.pick_in())
         self.drop_zone.bind("<Enter>", lambda e: self.set_drop_hover(True))
@@ -858,17 +1043,19 @@ class App(BaseTk):
         c1, f = self.make_card(self, "Folder & Inkscape")
         c1.pack(fill="x", padx=side, pady=4)
         f.columnconfigure(1, weight=1)
-        ttk.Label(f, text="Folder SVG", style="Card.TLabel").grid(row=0, column=0, sticky="w", **pad)
+        self.lbl_in = ttk.Label(f, style="Card.TLabel")
+        self.lbl_in.grid(row=0, column=0, sticky="w", **pad)
         self.ent_in = ttk.Entry(f, textvariable=self.var_in)
         self.ent_in.grid(row=0, column=1, sticky="ew", **pad)
         ttk.Button(f, text="Pilih...", command=self.pick_in).grid(row=0, column=2, **pad)
 
-        ttk.Label(f, text="Folder EPS", style="Card.TLabel").grid(row=1, column=0, sticky="w", **pad)
+        self.lbl_out = ttk.Label(f, style="Card.TLabel")
+        self.lbl_out.grid(row=1, column=0, sticky="w", **pad)
         self.ent_out = ttk.Entry(f, textvariable=self.var_out)
         self.ent_out.grid(row=1, column=1, sticky="ew", **pad)
         ttk.Button(f, text="Pilih...", command=self.pick_out).grid(row=1, column=2, **pad)
-        ttk.Label(f, text="Kosongkan = otomatis dibuat subfolder \"EPS\" di folder SVG",
-                  style="CardMuted.TLabel").grid(row=2, column=1, sticky="w", padx=6)
+        self.lbl_out_hint = ttk.Label(f, style="CardMuted.TLabel")
+        self.lbl_out_hint.grid(row=2, column=1, sticky="w", padx=6)
 
         ttk.Label(f, text="Inkscape", style="Card.TLabel").grid(row=3, column=0, sticky="w", **pad)
         ttk.Entry(f, textvariable=self.var_ink).grid(row=3, column=1, sticky="ew", **pad)
@@ -881,8 +1068,9 @@ class App(BaseTk):
         self.btn_recheck = ttk.Button(ink_row, text="Periksa ulang", command=self.check_inkscape)
 
         # ===== kartu: opsi
-        c2, o = self.make_card(self, "Opsi konversi")
+        c2, opt_body = self.make_card(self, "Opsi konversi")
         c2.pack(fill="x", padx=side, pady=4)
+        o = self.opt_svg = ttk.Frame(opt_body, style="Card.TFrame")
         for i in range(3):
             o.columnconfigure(i, weight=1, uniform="opt")
         cb = "Card.TCheckbutton"
@@ -924,10 +1112,24 @@ class App(BaseTk):
                         variable=self.var_vecteezy, style=cb).grid(
             row=5, column=0, columnspan=3, sticky="w", **pad)
 
+        a = self.opt_ai = ttk.Frame(opt_body, style="Card.TFrame")
+        ttk.Checkbutton(a, text="Fit to art: ukuran SVG mengikuti gambar, bukan artboard",
+                        variable=self.var_ai_fit, style=cb).grid(
+            row=0, column=0, columnspan=3, sticky="w", **pad)
+        ttk.Checkbutton(a, text="Teks jadi kurva (text to path)", variable=self.var_ai_text,
+                        style=cb).grid(row=1, column=0, sticky="w", **pad)
+        ttk.Checkbutton(a, text="Timpa SVG yang sudah ada", variable=self.var_ai_over,
+                        style=cb).grid(row=1, column=1, sticky="w", padx=(24, 6), pady=4)
+        pa = ttk.Frame(a, style="Card.TFrame")
+        pa.grid(row=1, column=2, sticky="w", padx=(24, 6), pady=4)
+        ttk.Label(pa, text="Proses paralel", style="Card.TLabel").pack(side="left")
+        ttk.Spinbox(pa, from_=1, to=8, textvariable=self.var_jobs, width=4).pack(
+            side="left", padx=(8, 0))
+
         # ===== tombol utama
         btns = ttk.Frame(self)
         btns.pack(fill="x", padx=side, pady=(10, 4))
-        self.btn_start = ttk.Button(btns, text="▶  KONVERSI SEKARANG", style="Accent.TButton",
+        self.btn_start = ttk.Button(btns, style="Accent.TButton",
                                     command=self.start)
         self.btn_start.pack(side="left", fill="x", expand=True)
         self.btn_stop = ttk.Button(btns, text="Batal", style="Stop.TButton",
@@ -944,7 +1146,7 @@ class App(BaseTk):
 
         # ===== baris bawah (dipasang sebelum log agar tetap terlihat saat jendela dikecilkan)
         bottom = ttk.Frame(self, padding=(side, 4, side, 12))
-        bottom.pack(side="bottom", fill="x")
+        bottom.pack(side="bottom", fill="x", before=header)  # selalu terlihat
         self.btn_open = ttk.Button(bottom, text="Buka folder hasil",
                                    command=self.open_out, state="disabled")
         self.btn_open.pack(side="left")
@@ -970,6 +1172,31 @@ class App(BaseTk):
         self.txt.pack(side="left", fill="both", expand=True)
 
         self.apply_theme()
+        self.set_mode(self.mode)
+
+    def set_mode(self, mode):
+        """Pindah antara SVG -> EPS dan AI -> SVG."""
+        if self.worker and self.worker.is_alive():
+            return
+        self.mode = mode
+        ai = mode == "ai"
+        for key, b in self.btn_mode.items():
+            b.configure(style="Mode.Accent.TButton" if key == mode else "Mode.TButton")
+        what = "FILE .AI" if ai else "FOLDER SVG"
+        pick = "file .ai" if ai else "folder SVG"
+        self.drop_zone.configure(
+            text=f"⬇  Tarik & letakkan {what} di sini\natau klik untuk memilih {pick}" if HAS_DND
+            else f"Klik untuk memilih {pick}\n(drag & drop tidak aktif: pip install tkinterdnd2)")
+        self.lbl_in.configure(text="File AI" if ai else "Folder SVG")
+        self.lbl_out.configure(text="Folder SVG" if ai else "Folder EPS")
+        self.lbl_out_hint.configure(
+            text='Kosongkan = otomatis dibuat subfolder "SVG" di samping file .ai' if ai
+            else 'Kosongkan = otomatis dibuat subfolder "EPS" di folder SVG')
+        self.ent_in.configure(textvariable=self.var_ai_in if ai else self.var_in)
+        self.ent_out.configure(textvariable=self.var_ai_out if ai else self.var_out)
+        (self.opt_svg if ai else self.opt_ai).pack_forget()
+        (self.opt_ai if ai else self.opt_svg).pack(fill="x")
+        self.btn_start.configure(text="▶  UBAH KE SVG" if ai else "▶  KONVERSI SEKARANG")
 
     # ---------- helpers
     def log(self, text, tag=None):
@@ -1053,7 +1280,7 @@ class App(BaseTk):
             text += f"  {first[:70]}"
         self.lbl_update.configure(text=text)
         if not self.banner.winfo_ismapped():
-            self.banner.pack(fill="x", padx=16, pady=(0, 6), before=self.drop_zone)
+            self.banner.pack(fill="x", padx=16, pady=(0, 6), before=self.modebar)
 
     def do_update(self):
         if self._update_info:
@@ -1168,6 +1395,20 @@ class App(BaseTk):
         return path if os.path.isdir(path) else os.path.dirname(path)
 
     def on_drop_in(self, event):
+        if self.worker and self.worker.is_alive():
+            self.set_drop_hover(False)
+            return
+        ai = [p for p in self.tk.splitlist(event.data)
+              if p.lower().endswith(".ai") and os.path.isfile(p)]
+        if ai:
+            self.set_drop_hover(False)
+            self.set_mode("ai")
+            self.var_ai_in.set(os.path.normpath(ai[0]))
+            more = f" ({len(ai) - 1} file lain diabaikan, satu file per proses)" if ai[1:] else ""
+            self.lbl_prog.configure(
+                text=f"File dipilih: {os.path.basename(ai[0])}{more}. Klik UBAH KE SVG.")
+            return
+        self.set_mode("svg")
         folder = self._dropped_folder(event)
         if folder:
             self.var_in.set(os.path.normpath(folder))
@@ -1178,17 +1419,26 @@ class App(BaseTk):
     def on_drop_out(self, event):
         folder = self._dropped_folder(event)
         if folder:
-            self.var_out.set(os.path.normpath(folder))
+            (self.var_ai_out if self.mode == "ai" else self.var_out).set(
+                os.path.normpath(folder))
 
     def pick_in(self):
+        if self.mode == "ai":
+            p = filedialog.askopenfilename(
+                title="Pilih file Adobe Illustrator",
+                filetypes=[("Adobe Illustrator", "*.ai"), ("Semua file", "*.*")])
+            if p:
+                self.var_ai_in.set(os.path.normpath(p))
+            return
         d = filedialog.askdirectory(title="Pilih folder berisi SVG")
         if d:
             self.var_in.set(d)
 
     def pick_out(self):
-        d = filedialog.askdirectory(title="Pilih folder tujuan EPS")
+        ai = self.mode == "ai"
+        d = filedialog.askdirectory(title=f"Pilih folder tujuan {'SVG' if ai else 'EPS'}")
         if d:
-            self.var_out.set(d)
+            (self.var_ai_out if ai else self.var_out).set(d)
 
     def pick_ink(self):
         f = filedialog.askopenfilename(
@@ -1212,9 +1462,14 @@ class App(BaseTk):
 
     # ---------- run
     def start(self):
+        ai = self.mode == "ai"
         in_root = self.var_in.get().strip()
+        ai_file = self.var_ai_in.get().strip()
         ink = self.var_ink.get().strip()
-        if not os.path.isdir(in_root):
+        if ai and not os.path.isfile(ai_file):
+            messagebox.showwarning(APP_NAME, "Pilih file .ai terlebih dahulu.")
+            return
+        if not ai and not os.path.isdir(in_root):
             messagebox.showwarning(APP_NAME, "Pilih folder SVG terlebih dahulu.")
             return
         if not os.path.isfile(ink):
@@ -1224,19 +1479,16 @@ class App(BaseTk):
                 self.download_inkscape()
             return
 
+        if ai:
+            self.start_ai(ink, ai_file)
+            return
         self.out_root = self.var_out.get().strip() or os.path.join(in_root, "EPS")
         files = self.collect_files(in_root)
         if not files:
             messagebox.showinfo(APP_NAME, "Tidak ada file .svg di folder tersebut.")
             return
 
-        self.save_settings()
-        self.results.clear()
-        self.total, self.done = len(files), 0
-        self.stop_event.clear()
-        self.pbar.configure(value=0)
-        self.txt.configure(state="normal"); self.txt.delete("1.0", "end")
-        self.txt.configure(state="disabled")
+        self.reset_run(len(files))
         self.log(f"Mulai: {self.total} file | Output: {self.out_root}", "head")
         if self.var_vecteezy.get():
             self.log("Mode Vecteezy aktif: filter diabaikan, hasil diperiksa dari objek raster.")
@@ -1253,6 +1505,56 @@ class App(BaseTk):
         self.worker = threading.Thread(
             target=self.run_all, args=(ink, in_root, files, opts, jobs), daemon=True)
         self.worker.start()
+
+    def reset_run(self, total):
+        """Siapkan log, progress, dan hasil untuk proses baru."""
+        self.save_settings()
+        self.run_mode = self.mode
+        self.results.clear()
+        self.total, self.done = total, 0
+        self.stop_event.clear()
+        self.pbar.configure(value=0)
+        self.txt.configure(state="normal")
+        self.txt.delete("1.0", "end")
+        self.txt.configure(state="disabled")
+
+    def start_ai(self, ink, src):
+        self.out_root = self.var_ai_out.get().strip() or os.path.join(
+            os.path.dirname(os.path.abspath(src)), "SVG")
+        self.reset_run(0)
+        opts = {"fit": self.var_ai_fit.get(), "text_to_path": self.var_ai_text.get(),
+                "overwrite": self.var_ai_over.get()}
+        self.log(f"Mulai: {os.path.basename(src)} | Output: {self.out_root}", "head")
+        self.lbl_prog.configure(text="Membaca artboard dari file .ai...")
+        self.set_running(True)
+        jobs = max(1, min(8, int(self.var_jobs.get() or 1)))
+        self.t_start = time.time()
+        self.worker = threading.Thread(
+            target=self.run_ai, args=(ink, src, self.out_root, opts, jobs), daemon=True)
+        self.worker.start()
+
+    def run_ai(self, ink, src, out_dir, opts, jobs):
+        tmp = tempfile.mkdtemp(prefix="svg2eps_ai_")
+        try:
+            pages = split_ai(src, tmp)
+            self.q.put(("total", len(pages)))
+            opts["font_strategy"] = inkscape_supports(ink, AI_FONT_FLAG)
+            if not opts["font_strategy"]:
+                self.q.put(("note", "Inkscape ini versi lama. Pakai 1.3 ke atas agar bentuk huruf "
+                                    "persis dan layer tersembunyi tidak ikut diekspor."))
+
+            def task(job):
+                pdf, dst = job
+                status, msg, dt = convert_artboard(ink, pdf, dst, opts, self.stop_event)
+                self.q.put(("item", os.path.basename(dst), dst, status, msg, dt))
+
+            with ThreadPoolExecutor(max_workers=jobs) as ex:
+                list(ex.map(task, zip(pages, ai_output_paths(src, out_dir, len(pages)))))
+            self.q.put(("done",))
+        except Exception as e:  # noqa: BLE001
+            self.q.put(("failed", str(e)))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def run_all(self, ink, in_root, files, opts, jobs):
         if opts.get("ignore_filters") and not inkscape_supports(ink, "--export-ignore-filters"):
@@ -1280,12 +1582,22 @@ class App(BaseTk):
                     self.results.append((rel, dst, status, msg, round(dt, 2)))
                     self.done += 1
                     tag = {"BERHASIL": "ok", "GAGAL": "err"}.get(status, "skip")
-                    extra = "" if status == "BERHASIL" else f" - {msg}"
+                    extra = ("" if status == "BERHASIL" and self.run_mode == "svg"
+                             else f" - {msg}")
                     self.log(f"[{status}] {rel}{extra}", tag)
                     self.pbar.configure(value=self.done * 100 / self.total)
                     self.lbl_prog.configure(
                         text=f"{self.done}/{self.total} file  "
                              f"({self.done * 100 // self.total}%)")
+                elif m[0] == "total":
+                    self.total = m[1]
+                    self.log(f"{self.total} artboard ditemukan.")
+                    self.lbl_prog.configure(text=f"0/{self.total} file  (0%)")
+                elif m[0] == "failed":
+                    self.log(m[1], "err")
+                    self.lbl_prog.configure(text="Gagal.")
+                    self.set_running(False)
+                    messagebox.showerror(APP_NAME, m[1])
                 elif m[0] == "note":
                     self.log(m[1], "skip")
                 elif m[0] == "update":
@@ -1335,7 +1647,8 @@ class App(BaseTk):
     def write_csv(self, path):
         with open(path, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
-            w.writerow(["File SVG", "File EPS", "Status", "Keterangan", "Durasi (detik)"])
+            w.writerow([*(("Artboard", "File SVG") if self.run_mode == "ai"
+                          else ("File SVG", "File EPS")), "Status", "Keterangan", "Durasi (detik)"])
             w.writerows(self.results)
 
     def save_report(self):
@@ -1353,6 +1666,8 @@ class App(BaseTk):
     def set_running(self, running):
         self.btn_start.configure(state="disabled" if running else "normal")
         self.btn_stop.configure(state="normal" if running else "disabled")
+        for b in self.btn_mode.values():
+            b.configure(state="disabled" if running else "normal")
         if running:
             self.btn_open.configure(state="disabled")
             self.btn_csv.configure(state="disabled")

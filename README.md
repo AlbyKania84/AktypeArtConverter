@@ -23,6 +23,7 @@ Tidak perlu lagi membuka dan mengekspor file satu per satu. Pilih folder, klik *
 ## ✨ Fitur Utama
 
 - 📁 **Konversi satu folder sekaligus**: semua SVG dalam folder diproses otomatis.
+- 🎯 **AI ke SVG (banyak artboard)**: satu file Adobe Illustrator dipecah menjadi satu SVG per artboard, dengan opsi **Fit to art**.
 - 🖱️ **Satu klik**: antarmuka sederhana, tidak perlu pengaturan rumit.
 - 🧲 **Drag & drop**: seret folder atau file langsung ke jendela aplikasi.
 - 📊 **Progress bar real-time** dan **laporan hasil** (berhasil / gagal) setelah proses selesai.
@@ -95,6 +96,7 @@ Buka file `installer.iss` dengan **Inno Setup**, lalu klik **Compile**. Installe
 - [x] Mode ukuran otomatis 4–25 MP (Shutterstock)
 - [x] Halaman Tentang, donasi, dan media sosial
 - [x] Pemberitahuan update via GitHub
+- [x] AI ke SVG untuk banyak artboard, dengan Fit to art
 - [ ] Tampilan modern dan **mode gelap**
 - [ ] Opsi "abaikan filter" agar hasil mirip Illustrator EPS 10
 - [ ] Opsi khusus **Vecteezy** (tanpa objek raster tertanam)
